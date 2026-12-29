@@ -79,3 +79,23 @@ devtools_options.yaml
 .fvm/
 .fvmrc
 /coverage/lcov.info
+
+# Signing keys, certificates & local secrets (NEVER commit!)
+*.jks
+*.keystore
+key.properties
+*.pfx
+*.p12
+*.pem
+*.key
+!core/Clash.Meta/component/ca/ca-certificates.crt
+
+# Local runtime state & test/build archives
+shared_preferences.json
+database.sqlite
+database.sqlite-shm
+database.sqlite-wal
+FlClash.lock
+artifacts/
+evidence/
+logs/
