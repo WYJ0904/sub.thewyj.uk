@@ -118,6 +118,7 @@ class MeridianVpnService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private var running = false
     private val protectRefusedCount = AtomicInteger(0)
+    private val startGeneration = AtomicInteger(0)
 
     private val connectivity by lazy {
         getSystemService(ConnectivityManager::class.java)
@@ -178,6 +179,7 @@ class MeridianVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                startGeneration.incrementAndGet()
                 stopVpnInternal()
                 stopSelf()
                 return START_NOT_STICKY
@@ -194,8 +196,9 @@ class MeridianVpnService : VpnService() {
                     VpnRuntimeState.lastOptions
                 }
                 persistLastOptions(options)
+                val gen = startGeneration.incrementAndGet()
                 startForegroundWithState("正在启动 VPN…")
-                worker.execute { startVpnInternal(options) }
+                worker.execute { startVpnInternal(options, gen) }
                 return START_STICKY
             }
             else -> {
@@ -210,32 +213,37 @@ class MeridianVpnService : VpnService() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                worker.execute { startVpnInternal(restored) }
+                val gen = startGeneration.incrementAndGet()
+                worker.execute { startVpnInternal(restored, gen) }
                 return START_STICKY
             }
         }
     }
 
     override fun onRevoke() {
+        startGeneration.incrementAndGet()
         stopVpnInternal(nextState = VpnRunState.REVOKED, error = "系统已收回 VPN 权限")
         stopSelf()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        startGeneration.incrementAndGet()
         unregisterNetworkWatcher()
         stopVpnInternal()
         worker.shutdownNow()
         super.onDestroy()
     }
 
-    private fun startVpnInternal(options: VpnOptions) {
+    private fun startVpnInternal(options: VpnOptions, generation: Int) {
+        if (generation != startGeneration.get()) return
         if (running) {
             stopTunOnly()
         }
         VpnRuntimeState.lastOptions = options
         VpnRuntimeState.update(VpnRunState.STARTING)
 
+        var detachedFd = -1
         try {
             check(VpnRuntimeState.coreInitialized) {
                 "Mihomo 内核尚未初始化完成，无法建立 VPN 转发"
@@ -306,10 +314,21 @@ class MeridianVpnService : VpnService() {
 
             applyPerAppAccessControl(builder, options)
 
+            if (generation != startGeneration.get()) return
             val pfd = builder.establish()
                 ?: error("系统拒绝建立 VPN 接口（请先完成 VPN 授权）")
+            if (generation != startGeneration.get()) {
+                try {
+                    pfd.close()
+                } catch (_: Throwable) {
+                }
+                return
+            }
             vpnInterface = pfd
+            AndroidNetworkObserver.setAllowIpv6Dns(options.ipv6)
+            AndroidNetworkObserver.syncDnsToCore()
             val fd = pfd.detachFd()
+            detachedFd = fd
             vpnInterface = null
 
             val tunAddr = buildString {
@@ -325,8 +344,14 @@ class MeridianVpnService : VpnService() {
                 }
             }
 
-            AndroidNetworkObserver.setAllowIpv6Dns(options.ipv6)
-            AndroidNetworkObserver.syncDnsToCore()
+            if (generation != startGeneration.get()) {
+                try {
+                    ParcelFileDescriptor.adoptFd(detachedFd).close()
+                } catch (_: Throwable) {
+                }
+                detachedFd = -1
+                return
+            }
             Log.i(
                 TAG,
                 "starting TUN stack=${options.stack} cc=${options.congestionController} mtu=${options.mtu} ipv6=${options.ipv6} " +
@@ -355,16 +380,23 @@ class MeridianVpnService : VpnService() {
             )
             Log.i(TAG, "Core.startTun returned ok=$ok")
             check(ok) { "Mihomo 内核拒绝接管 TUN 文件描述符" }
+            detachedFd = -1 // Ownership transferred to Go core.
+            if (generation != startGeneration.get()) {
+                stopTunOnly()
+                return
+            }
 
             running = true
             VpnRuntimeState.update(VpnRunState.STARTED)
             mainHandler.post {
-                notificationManager?.notify(
-                    NOTIFICATION_ID,
-                    buildNotification("VPN 已连接 · ${options.stack.uppercase(Locale.ROOT)}"),
-                )
-                mainHandler.removeCallbacks(trafficTicker)
-                mainHandler.postDelayed(trafficTicker, 1500L)
+                if (running && generation == startGeneration.get()) {
+                    notificationManager?.notify(
+                        NOTIFICATION_ID,
+                        buildNotification("VPN 已连接 · ${options.stack.uppercase(Locale.ROOT)}"),
+                    )
+                    mainHandler.removeCallbacks(trafficTicker)
+                    mainHandler.postDelayed(trafficTicker, 1500L)
+                }
             }
         } catch (t: Throwable) {
             Log.e(TAG, "startVpnInternal failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -374,6 +406,12 @@ class MeridianVpnService : VpnService() {
             } catch (_: Throwable) {
             }
             vpnInterface = null
+            if (detachedFd >= 0) {
+                try {
+                    ParcelFileDescriptor.adoptFd(detachedFd).close()
+                } catch (_: Throwable) {
+                }
+            }
             stopTunOnly()
             VpnRuntimeState.update(
                 VpnRunState.ERROR,
@@ -416,11 +454,8 @@ class MeridianVpnService : VpnService() {
                     }
                 }
                 if (added == 0) {
-                    // Fallback safely if allowlist had zero installed packages.
-                    try {
-                        builder.addDisallowedApplication(selfPkg)
-                    } catch (_: PackageManager.NameNotFoundException) {
-                    }
+                    // Fail closed rather than silently routing all apps through VPN.
+                    throw IllegalStateException("分应用允许列表未匹配到任何已安装应用，已取消启动 VPN")
                 }
             }
         }

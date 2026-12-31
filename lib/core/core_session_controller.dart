@@ -4574,7 +4574,20 @@ class CoreSessionController extends ChangeNotifier {
     if (status == CoreLifecycleStatus.error) {
       cancelDelayTests();
       _stopPolling();
+      _appliedProfileId = '';
       _phase = RealConnectionPhase.failed;
+      // Crash-safety: immediately restore WinINet system proxy if our dead core
+      // owned it, preventing a total Windows HTTP/HTTPS blackout on exit/crash.
+      if (Platform.isWindows && systemProxy.appliedByUs) {
+        unawaited(
+          systemProxy.restoreOnExit().catchError((Object _) {}),
+        );
+      }
+      if (Platform.isWindows) {
+        unawaited(
+          tunManager.refreshEnvironment(force: true).catchError((Object _) {}),
+        );
+      }
       stateMachine.dispatch(
         CoreStatusChangedEvent(GlobeCoreStatus.error, reason: _lastError),
       );

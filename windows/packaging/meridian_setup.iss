@@ -71,7 +71,17 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Meridian"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
+; Scoped Windows Firewall compatibility for Meridian LAN Sync (admin installs only).
+; Strictly limited to Meridian.exe + Private/Domain profiles + LocalSubnet (never global/public-any).
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (TCP LocalSubnet)"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (UDP LocalSubnet)"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Meridian LAN Sync (TCP LocalSubnet)"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=private,domain remoteip=localsubnet protocol=tcp"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Meridian LAN Sync (UDP LocalSubnet)"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=private,domain remoteip=localsubnet protocol=udp"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (TCP LocalSubnet)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelMeridianLanTcpRule"; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (UDP LocalSubnet)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelMeridianLanUdpRule"; Check: IsAdminInstallMode
 
 [UninstallDelete]
 ; Never delete user config/subscriptions in %APPDATA%\Meridian automatically on upgrade/uninstall.

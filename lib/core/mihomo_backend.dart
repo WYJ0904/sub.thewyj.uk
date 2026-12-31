@@ -224,6 +224,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
   int _pendingAsyncFrameCount = 0;
   int _nextCallId = 0;
   bool _running = false;
+  bool _starting = false;
   bool _stopping = false;
   String? _activeHomeDir;
   String? _activeConfigPath;
@@ -364,9 +365,16 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         '当前平台尚未集成原生 Mihomo 内核适配器',
       );
     }
+    if (_starting) {
+      throw const MihomoCoreException(
+        'core_starting',
+        '内核正在启动中，请勿重复操作',
+      );
+    }
     if (_running) {
       await stop();
     }
+    _starting = true;
     _stopping = false;
     _status.add(CoreLifecycleStatus.starting);
 
@@ -396,7 +404,16 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
           mixedPort: config.mixedPort,
           mode: initialMode,
         );
-        await runtimeConfigFile.writeAsString(sanitized, flush: true);
+        final tmp = File(
+          '${runtimeConfigFile.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}.tmp',
+        );
+        try {
+          await tmp.writeAsString(sanitized, flush: true);
+          await tmp.rename(runtimeConfigFile.path);
+        } catch (_) {
+          if (await tmp.exists()) await tmp.delete();
+          rethrow;
+        }
       } else if (!await runtimeConfigFile.exists()) {
         await runtimeConfigFile.writeAsString(
           IsolatedCoreConfig.buildIsolatedTestConfigYaml(
@@ -413,9 +430,12 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       _activeMode = initialMode;
       _activeTunConfig = null;
 
-      final suffix =
-          '${pid}_${DateTime.now().microsecondsSinceEpoch}_${math.Random().nextInt(99999)}';
-      final pipeName = r'\\.\pipe\thewyj-mihomo-' + suffix;
+      final csprng = math.Random.secure();
+      final randHex = List.generate(
+        16,
+        (_) => csprng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      final pipeName = r'\\.\pipe\thewyj-mihomo-' + randHex;
 
       final pipe = Win32NamedPipeServer(pipeName);
       await pipe.open();
@@ -492,12 +512,14 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       await _invoke<dynamic>('log.start', <String, dynamic>{});
 
       _running = true;
+      _starting = false;
       _status.add(CoreLifecycleStatus.running);
       _emitLog(
         'info',
         'Meridian Core 已在隔离环境启动（PID=${proc.pid}，端口=127.0.0.1:${config.mixedPort}，TUN=关闭，系统代理=未接管）',
       );
     } catch (e) {
+      _starting = false;
       await _cleanupResources();
       _status.add(CoreLifecycleStatus.error);
       if (e is MihomoCoreException) rethrow;

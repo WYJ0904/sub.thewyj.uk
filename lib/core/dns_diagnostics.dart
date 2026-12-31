@@ -445,6 +445,12 @@ class DnsDiagnosticsService {
       }
 
       final decoded = DnsWireCodec.decodeResponse(responseBytes);
+      if (queryBytes.length >= 2) {
+        final expectedTxId = (queryBytes[0] << 8) | queryBytes[1];
+        if (decoded.id != expectedTxId) {
+          throw const FormatException('DNS 响应事务 ID 不匹配，已拒绝');
+        }
+      }
       sw.stop();
       return DnsDiagnosticResult(
         success: decoded.rcode == 0,
@@ -525,9 +531,13 @@ class DnsDiagnosticsService {
     sub = socket.listen((event) {
       if (event == RawSocketEvent.read) {
         final dg = socket.receive();
-        if (dg != null && !completer.isCompleted) {
-          completer.complete(dg.data);
+        if (dg == null || completer.isCompleted) return;
+        // Verify source matches the queried DNS server IP & port and txId.
+        if (dg.address.address != target.address || dg.port != port) return;
+        if (query.length >= 2 && dg.data.length >= 2) {
+          if (dg.data[0] != query[0] || dg.data[1] != query[1]) return;
         }
+        completer.complete(dg.data);
       }
     });
     try {

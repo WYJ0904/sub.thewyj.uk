@@ -496,14 +496,21 @@ class PendingTunIntentStore {
   /// Reads, verifies freshness & optional nonce token, and deletes atomically.
   Future<PendingTunIntent?> consume({String? expectedToken}) async {
     final intent = await read();
-    await clear();
-    if (intent == null) return null;
-    if (!intent.isFresh()) return null;
+    if (intent == null) {
+      await clear();
+      return null;
+    }
+    if (!intent.isFresh()) {
+      await clear();
+      return null;
+    }
     if (expectedToken != null &&
         expectedToken.isNotEmpty &&
         intent.intentToken != expectedToken) {
+      // Do not consume another instance's valid pending intent on token mismatch.
       return null;
     }
+    await clear();
     return intent;
   }
 
@@ -1257,10 +1264,19 @@ class WindowsTunManager extends ChangeNotifier {
       appliedByPid: pid,
       appliedAtIso: DateTime.now().toIso8601String(),
     );
-    await f.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(rec.toJson()),
-      flush: true,
+    final tmp = File(
+      '${f.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}.tmp',
     );
+    try {
+      await tmp.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(rec.toJson()),
+        flush: true,
+      );
+      await tmp.rename(f.path);
+    } catch (_) {
+      if (await tmp.exists()) await tmp.delete();
+      rethrow;
+    }
   }
 
   Future<void> _clearJournal() async {
@@ -1489,14 +1505,10 @@ class WindowsTunManager extends ChangeNotifier {
   Future<({bool success, String message})> disable({
     required CoreTunApplyFn applyToCore,
   }) async {
-    _networkWatchTimer?.cancel();
-    _networkWatchTimer = null;
     _busy = true;
     _safeNotify();
     try {
       final res = await applyToCore({'enable': false});
-      _enabled = false;
-      await _clearJournal();
       final env = _env;
       final asyncEnv = env is AsyncWindowsTunEnvironment
           ? env as AsyncWindowsTunEnvironment
@@ -1515,6 +1527,14 @@ class WindowsTunManager extends ChangeNotifier {
           : env.listDefaultRoutes();
       _lastFullRefreshAt = DateTime.now();
       _lastAssessment = _buildAssessment();
+      if (!res.success && isAdapterActuallyUp) {
+        _lastError = '关闭 TUN 失败，虚拟网卡仍处于活动状态：${res.error}';
+        return (success: false, message: _lastError);
+      }
+      _networkWatchTimer?.cancel();
+      _networkWatchTimer = null;
+      _enabled = false;
+      await _clearJournal();
       if (!res.success) {
         _lastError = '关闭 TUN 时核心返回错误：${res.error}';
         return (success: false, message: _lastError);

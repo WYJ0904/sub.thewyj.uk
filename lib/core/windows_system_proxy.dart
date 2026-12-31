@@ -823,16 +823,21 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       pacUrl = await _pacServer.start(script);
     }
 
-    await _journal.write(
-      ProxyRecoveryRecord(
-        originalSnapshot: original,
-        appliedByPid: _selfPid,
-        appliedMode: _mode,
-        appliedPort: port,
-        appliedPacUrl: pacUrl,
-        appliedAtIso: DateTime.now().toIso8601String(),
-      ),
-    );
+    try {
+      await _journal.write(
+        ProxyRecoveryRecord(
+          originalSnapshot: original,
+          appliedByPid: _selfPid,
+          appliedMode: _mode,
+          appliedPort: port,
+          appliedPacUrl: pacUrl,
+          appliedAtIso: DateTime.now().toIso8601String(),
+        ),
+      );
+    } catch (_) {
+      await _pacServer.stop();
+      rethrow;
+    }
 
     final adapter = _adapter;
     final asyncAdapter =
@@ -888,11 +893,11 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     int? ownCorePid,
     bool forceClearIfDirect = false,
   }) async {
-    await _pacServer.stop();
     final adapter = _adapter;
     final asyncAdapter =
         adapter is AsyncWinInetAdapter ? adapter as AsyncWinInetAdapter : null;
     if (!_appliedByUs) {
+      await _pacServer.stop();
       if (forceClearIfDirect) {
         final ok = asyncAdapter != null
             ? await asyncAdapter.disableProxyAsync().timeout(_winInetTimeout)
@@ -910,6 +915,36 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       return (success: true, message: '本次运行未接管系统代理，已保持系统原状');
     }
 
+    // Re-verify live WinINet ownership before restoring so we never overwrite
+    // a third-party proxy (e.g., Clash Party) that took over after us.
+    final current = asyncAdapter != null
+        ? await asyncAdapter.queryCurrentProxyAsync().timeout(_winInetTimeout)
+        : adapter.queryCurrentProxy();
+    final stillOwned =
+        (_mode == SystemProxyMode.manual &&
+            current.isManualEnabled &&
+            current.localManualPort == _appliedPort) ||
+        (_mode == SystemProxyMode.pac &&
+            current.isPacEnabled &&
+            current.autoConfigUrl == _appliedPacUrl);
+    if (!stillOwned) {
+      await _pacServer.stop();
+      _appliedByUs = false;
+      _appliedPort = 0;
+      _appliedPacUrl = '';
+      _preTakeoverSnapshot = null;
+      await _journal.clear();
+      _liveSnapshot = current;
+      _lastError = '';
+      _lastMessage = '检测到系统代理已由其他程序修改，已放弃覆盖并清除接管记录';
+      await refreshStatus(
+        targetPort: targetPort ?? _appliedPort,
+        ownCorePid: ownCorePid,
+        force: true,
+      );
+      return (success: true, message: _lastMessage);
+    }
+
     final snapshotToRestore = _preTakeoverSnapshot;
     final ok = snapshotToRestore != null
         ? (asyncAdapter != null
@@ -922,6 +957,9 @@ class WindowsSystemProxyManager extends ChangeNotifier {
             : adapter.disableProxy());
 
     if (ok) {
+      // Stop local PAC server only after WinINet restore succeeds so we never
+      // leave the OS pointing at a dead PAC URL.
+      await _pacServer.stop();
       _appliedByUs = false;
       _appliedPort = 0;
       _appliedPacUrl = '';

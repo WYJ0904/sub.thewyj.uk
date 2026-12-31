@@ -584,6 +584,7 @@ class ProfileManager extends ChangeNotifier {
   }
 
   final List<SubscriptionProfile> _profiles = [];
+  final Map<String, String> _sealedUrlByProfileId = {};
   List<SubscriptionProfile> get profiles => List.unmodifiable(_profiles);
 
   String _activeProfileId = '';
@@ -1094,13 +1095,18 @@ class ProfileManager extends ChangeNotifier {
         _activeProfileId = (raw['activeProfileId'] as String?) ?? '';
         final list = raw['profiles'];
         _profiles.clear();
+        _sealedUrlByProfileId.clear();
         var needsMigration = false;
         if (list is List) {
           for (final item in list) {
             if (item is Map) {
               final map = Map<String, dynamic>.from(item);
+              final profileId = (map['id'] as String?) ?? '';
               final urlEnc = map['urlEnc'] as String?;
               if (urlEnc != null && urlEnc.isNotEmpty) {
+                if (profileId.isNotEmpty) {
+                  _sealedUrlByProfileId[profileId] = urlEnc;
+                }
                 final decrypted = await _credentialStore.unprotect(urlEnc);
                 if (decrypted != null) {
                   map['url'] = decrypted;
@@ -1461,10 +1467,22 @@ class ProfileManager extends ChangeNotifier {
       final rawUrl = (json['url'] as String?) ?? '';
       if (rawUrl.isNotEmpty && _credentialStore.isHardwareOrOsProtected) {
         final sealed = await _credentialStore.protect(rawUrl);
-        if (sealed != null && sealed.isNotEmpty) {
-          json['url'] = '';
-          json['urlEnc'] = sealed;
+        if (sealed == null || sealed.isEmpty) {
+          // Fail closed: never silently downgrade a protected subscription URL to plaintext.
+          throw StateError('系统密钥库加密订阅地址失败，已拒绝明文落盘');
         }
+        _sealedUrlByProfileId[p.id] = sealed;
+        json['url'] = '';
+        json['urlEnc'] = sealed;
+      } else if (rawUrl.isEmpty) {
+        final retained = _sealedUrlByProfileId[p.id];
+        if (retained != null && retained.isNotEmpty) {
+          // Preserve encrypted URL when a transient OS decrypt failure occurred at load.
+          json['url'] = '';
+          json['urlEnc'] = retained;
+        }
+      } else {
+        _sealedUrlByProfileId.remove(p.id);
       }
       serializedProfiles.add(json);
     }

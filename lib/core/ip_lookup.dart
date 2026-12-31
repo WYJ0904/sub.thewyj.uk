@@ -243,7 +243,8 @@ IpLookupInfo? parseCoreOutboundIpResponse(CoreOutboundIpResponse response) {
   }
 }
 
-/// Rejects private, loopback, link-local, unspecified, and RFC 6598 CGNAT addresses.
+/// Rejects private, loopback, link-local, unspecified, fake-IP, reserved,
+/// documentation, IPv4-mapped non-public, and RFC 6598 CGNAT addresses.
 bool isPublicIpAddress(String raw) {
   final addr = InternetAddress.tryParse(raw.trim());
   if (addr == null) return false;
@@ -252,19 +253,45 @@ bool isPublicIpAddress(String raw) {
   if (addr.type == InternetAddressType.IPv4 && bytes.length == 4) {
     final b0 = bytes[0];
     final b1 = bytes[1];
+    final b2 = bytes[2];
     if (b0 == 0 || b0 == 10 || b0 == 127) return false;
     if (b0 == 169 && b1 == 254) return false;
     if (b0 == 172 && b1 >= 16 && b1 <= 31) return false;
     if (b0 == 192 && b1 == 168) return false;
-    if (b0 == 100 && b1 >= 64 && b1 <= 127) return false; // CGNAT
-    if (b0 == 192 && b1 == 0 && bytes[2] == 2) return false; // TEST-NET-1
-    if (b0 == 198 && b1 == 51 && bytes[2] == 100) return false; // TEST-NET-2
-    if (b0 == 203 && b1 == 0 && bytes[2] == 113) return false; // TEST-NET-3
+    if (b0 == 100 && b1 >= 64 && b1 <= 127) return false; // RFC 6598 CGNAT
+    if (b0 == 192 && b1 == 0 && b2 == 0) return false; // IETF protocol assignments
+    if (b0 == 192 && b1 == 0 && b2 == 2) return false; // TEST-NET-1
+    if (b0 == 198 && (b1 == 18 || b1 == 19)) return false; // Benchmarking / Mihomo fake-IP
+    if (b0 == 198 && b1 == 51 && b2 == 100) return false; // TEST-NET-2
+    if (b0 == 203 && b1 == 0 && b2 == 113) return false; // TEST-NET-3
+    if (b0 >= 240) return false; // Reserved / broadcast (240.0.0.0/4)
     return true;
   }
   if (addr.type == InternetAddressType.IPv6 && bytes.length == 16) {
     final allZero = bytes.every((b) => b == 0);
     if (allZero) return false;
+    // Unwrap IPv4-mapped IPv6 (::ffff:0:0/96) and validate as IPv4.
+    final isV4Mapped =
+        bytes.sublist(0, 10).every((b) => b == 0) &&
+        bytes[10] == 0xFF &&
+        bytes[11] == 0xFF;
+    if (isV4Mapped) {
+      final v4 = '${bytes[12]}.${bytes[13]}.${bytes[14]}.${bytes[15]}';
+      return isPublicIpAddress(v4);
+    }
+    // Discard-only prefix 100::/64
+    if (bytes[0] == 0x01 &&
+        bytes[1] == 0x00 &&
+        bytes.sublist(2, 8).every((b) => b == 0)) {
+      return false;
+    }
+    // Documentation prefix 2001:db8::/32
+    if (bytes[0] == 0x20 &&
+        bytes[1] == 0x01 &&
+        bytes[2] == 0x0D &&
+        bytes[3] == 0xB8) {
+      return false;
+    }
     // fc00::/7 ULA
     if ((bytes[0] & 0xFE) == 0xFC) return false;
     // fe80::/10 link-local

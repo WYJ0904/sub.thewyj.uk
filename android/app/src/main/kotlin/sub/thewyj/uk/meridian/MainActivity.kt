@@ -62,6 +62,7 @@ class MainActivity : FlutterActivity() {
     private var pendingSaveFileResult: MethodChannel.Result? = null
     private var pendingSaveFileBytes: ByteArray? = null
     private var pendingScanQrResult: MethodChannel.Result? = null
+    @Volatile
     private var coreLoaded = false
 
     private val vpnStateListener: (VpnRunState, String) -> Unit = { _, _ ->
@@ -280,7 +281,14 @@ class MainActivity : FlutterActivity() {
                         val intent = Intent(this, MeridianVpnService::class.java).apply {
                             action = MeridianVpnService.ACTION_STOP
                         }
-                        startService(intent)
+                        try {
+                            stopService(intent)
+                        } catch (_: Throwable) {
+                            try {
+                                startService(intent)
+                            } catch (_: Throwable) {
+                            }
+                        }
                         result.success(true)
                     }
                     "getVpnState" -> result.success(VpnRuntimeState.toEventMap())
@@ -746,6 +754,7 @@ class MainActivity : FlutterActivity() {
         return cipher.doFinal(ct)
     }
 
+    @Synchronized
     private fun ensureCoreLoaded() {
         if (!coreLoaded) {
             Core.load()
@@ -808,6 +817,13 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         VpnRuntimeState.removeListener(vpnStateListener)
+        eventSink = null
+        if (coreLoaded) {
+            try {
+                Core.updateEventListener(null)
+            } catch (_: Throwable) {
+            }
+        }
         pendingSaveFileBytes = null
         pendingPickFileResult = null
         pendingSaveFileResult = null
