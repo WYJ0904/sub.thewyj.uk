@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "task": "Task 04",
+  "generatedAt": "2026-12-29T11:51:50Z",
+  "offlineOnly": true,
+  "runtimeNetworkRequests": false,
+  "sources": {
+    "twemoji": {
+      "repository": "https://github.com/jdecked/twemoji",
+      "version": "v17.0.3",
+      "commit": "b6b55fef1e8636b540a6d016a4729ca8cdf2e60b",
+      "published_at": "2026-06-01T22:21:37Z",
+      "download_url": "https://codeload.github.com/jdecked/twemoji/zip/b6b55fef1e8636b540a6d016a4729ca8cdf2e60b",
+      "license_code": "MIT",
+      "license_graphics": "CC-BY-4.0",
+      "archive_sha256_expected": "D91BDAB1E9AC66F2935425E539F5AC1CD83A491FA27B2021C77630A0BA8E09FF",
+      "archiveSha256": "D91BDAB1E9AC66F2935425E539F5AC1CD83A491FA27B2021C77630A0BA8E09FF",
+      "archiveBytes": 10682087
+    },
+    "flagIcons": {
+      "repository": "https://github.com/lipis/flag-icons",
+      "version": "v7.10.0",
+      "commit": "a5c42303493da4afb43613011795c7910e115e0e",
+      "published_at": "2026-12-25T04:47:09Z",
+      "download_url": "https://codeload.github.com/lipis/flag-icons/zip/a5c42303493da4afb43613011795c7910e115e0e",
+      "license": "MIT",
+      "archive_sha256_expected": "DB8F9CB5CA54FAD2905221946C9EFD4D70B074197233FA334AAED6BB1289D74F",
+      "archiveSha256": "DB8F9CB5CA54FAD2905221946C9EFD4D70B074197233FA334AAED6BB1289D74F",
+      "archiveBytes": 1705909
+    },
+    "excludedLegacyAssets": [
+      {
+        "name": "Twemoji.Mozilla.ttf",
+        "sha256": "61DB6397B8B32B72C585D538EF698A84CF78CF2558A14046B3FA0EC4CC362540",
+        "bytes": 1454532,
+        "reason": "TTF name table lacks Copyright, License, Author, and URL metadata; excluded pending audit and replaced with pinned jdecked/twemoji v17.0.3."
+      }
+    ]
+  },
+  "packs": {
+    "twemoji_72x72.pack": {
+      "format": "TWPK-v1",
+      "entries": 4009,
+      "bytes": 4353886,
+      "sha256": "EE6FC37E02D47A9E1D43A42279F01B0047716DF263A6367B6BB7C93E0362B149"
+    },
+    "flags_4x3_svg.pack": {
+      "format": "TWPK-v1",
+      "entries": 280,
+      "bytes": 2197708,
+      "sha256": "0F509E0DE0F75931938C753C942A7F34552FC77CB06F522361627718B3490F7B",
+      "markerExpandedFlags": [
+        "um",
+        "us"
+      ],
+      "twemojiSvgSupplements": [
+        "cq",
+        "ea"
+      ]
+    },
+    "regions.json": {
+      "entries": 282,
+      "iso3166Alpha2": 249,
+      "extraRegions": 33,
+      "bytes": 126781,
+      "sha256": "9ACD23ED1560DEF5869B29486D38603CF4FF6BEC65D9D6550411690CDEFB2E4D"
+    }
+  },
+  "independentCoreRegions": [
+    "HK",
+    "TW",
+    "MO",
+    "CN"
+  ],
+  "taiwanFe0fNormalization": "All U+FE0F / U+FE0E variation selectors stripped when no ZWJ (U+200D) is present; ZWJ fallback index also strips variation selectors if exact key misses."
+}

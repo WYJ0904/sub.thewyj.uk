@@ -1,0 +1,12 @@
+# Pinned Task 13 WebDAV loopback test dependencies (not bundled into client apps).
+# Verified against local isolated wheel directory: C:\dev\wyj-ref13-dav
+# Python >= 3.11; requires OpenSSL CLI (or Git for Windows bundled openssl.exe).
+cheroot==11.1.2
+defusedxml==0.7.1
+jaraco.functools==4.6.0
+Jinja2==3.1.6
+json5==0.18.0
+MarkupSafe==3.0.4
+more-itertools==11.2.1
+PyYAML==6.0.5
+wsgidav==4.4.1

@@ -53,6 +53,10 @@ END
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
 IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
+IDI_TRAY_IDLE           ICON                    "resources\\tray_idle.ico"
+IDI_TRAY_CONNECTED      ICON                    "resources\\tray_connected.ico"
+IDI_TRAY_SYSPROXY       ICON                    "resources\\tray_sysproxy.ico"
+IDI_TRAY_TUN            ICON                    "resources\\tray_tun.ico"
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -89,13 +93,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.follow" "\0"
-            VALUE "FileDescription", "FlClash" "\0"
+            VALUE "CompanyName", "TheWYJ" "\0"
+            VALUE "FileDescription", "Meridian" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "clash" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2025 com.follow. All rights reserved." "\0"
-            VALUE "OriginalFilename", "FlClash.exe" "\0"
-            VALUE "ProductName", "clash" "\0"
+            VALUE "InternalName", "Meridian" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 TheWYJ. GPL-3.0 License." "\0"
+            VALUE "OriginalFilename", "Meridian.exe" "\0"
+            VALUE "ProductName", "Meridian" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

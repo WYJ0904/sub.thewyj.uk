@@ -3,37 +3,54 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
-// A window that does nothing but host a Flutter view.
+// Hosts the Flutter view plus native Windows system tray, close-to-tray,
+// and WM_ENDSESSION shutdown hooks (zero extra third-party plugins).
 class FlutterWindow : public Win32Window {
  public:
-  // Creates a new FlutterWindow hosting a Flutter view running |project|.
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
  protected:
-  // Win32Window:
   bool OnCreate() override;
   void OnDestroy() override;
   LRESULT MessageHandler(HWND window, UINT const message, WPARAM const wparam,
                          LPARAM const lparam) noexcept override;
 
  private:
-  using WindowMessageFunction = bool (*)(HWND, UINT, WPARAM, LPARAM, LRESULT*);
+  void SetupDesktopChannel();
+  void InitTrayIcon();
+  void UpdateTrayIcon();
+  void DestroyTrayIcon();
+  void ShowTrayContextMenu();
+  void ShowAndFocusWindow();
+  void SendTrayAction(const std::string& action);
 
-  // The project to run.
   flutter::DartProject project_;
-
-  // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      desktop_channel_;
 
-  // rust_api's window module, which sees what a plugin's top-level window
-  // procedure delegate saw.
-  WindowMessageFunction window_message_;
+  bool tray_created_ = false;
+  bool tray_enabled_ = true;
+  bool close_to_tray_ = false;
+  std::string close_policy_ = "ask";
+  bool quitting_ = false;
+
+  // Mirrored strictly from real Dart/OS state.
+  std::wstring tray_tooltip_ = L"Meridian";
+  bool tray_core_running_ = false;
+  std::string tray_mode_ = "rule";
+  bool tray_sysproxy_enabled_ = false;
+  bool tray_tun_enabled_ = false;
+  int tray_mixed_port_ = 17890;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

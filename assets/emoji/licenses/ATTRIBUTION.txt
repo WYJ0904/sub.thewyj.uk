@@ -1,0 +1,41 @@
+TheWYJ Proxy Client — Task 04 Third-Party Emoji & Flag Asset Notices
+====================================================================
+
+1. Twemoji (jdecked/twemoji v17.0.3, commit b6b55fef1e8636b540a6d016a4729ca8cdf2e60b)
+   - Source: https://github.com/jdecked/twemoji
+   - Archive SHA-256: D91BDAB1E9AC66F2935425E539F5AC1CD83A491FA27B2021C77630A0BA8E09FF
+   - Code License: MIT License (see licenses/TWEMOJI-LICENSE-MIT.txt)
+     Copyright (c) 2022-present Jason Sofonia & Justine De Caires
+     Copyright (c) 2014-2021 Twitter
+   - Graphics License: Creative Commons Attribution 4.0 International (CC-BY 4.0)
+     (see licenses/TWEMOJI-LICENSE-GRAPHICS-CC-BY-4.0.txt)
+     Attribution: Emoji graphics by Twitter, Inc. and Twemoji contributors (jdecked/twemoji).
+   - Included Assets:
+     * 4,009 72x72 PNG emojis packed into twemoji_72x72.pack (offline, zero network requests)
+     * 2 SVG flags (cq.svg / ea.svg) included in flags_4x3_svg.pack where flag-icons has no 2-letter entry
+
+2. flag-icons (lipis/flag-icons v7.10.0, commit a5c42303493da4afb43613011795c7910e115e0e)
+   - Source: https://github.com/lipis/flag-icons
+   - Archive SHA-256: DB8F9CB5CA54FAD2905221946C9EFD4D70B074197233FA334AAED6BB1289D74F
+   - License: MIT License (see licenses/FLAG-ICONS-LICENSE-MIT.txt)
+     Copyright (c) 2013 Panayiotis Lipiridis
+   - Included Assets:
+     * 278 standard 4:3 SVG flags packed into flags_4x3_svg.pack
+     * Modification note: us.svg and um.svg have their SVG <marker> star grid expanded
+       into 50 explicit <path> elements at identical coordinates for vector_graphics compatibility.
+
+3. JetBrains Mono (JetBrainsMono-Regular.ttf v2.304)
+   - Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+   - License: SIL Open Font License, Version 1.1 (https://scripts.sil.org/OFL)
+   - SHA-256: A0BF60EF0F83C5ED4D7A75D45838548B1F6873372DFAC88F71804491898D138F
+
+4. Audited & EXCLUDED Asset: Twemoji.Mozilla.ttf
+   - Previously located in FlClash/assets/fonts/Twemoji.Mozilla.ttf
+   - Size: 1,454,532 B | SHA-256: 61DB6397B8B32B72C585D538EF698A84CF78CF2558A14046B3FA0EC4CC362540
+   - Reason excluded: Font name table contains only Family/Subfamily/Version ("Twemoji COLRv0", "1.000")
+     with NO Copyright, NO License, NO Designer, and NO Vendor URL fields.
+   - Status: NOT bundled into Task 04 outputs. Replaced by pinned jdecked/twemoji v17.0.3.
+
+5. Region Display Names
+   - Multi-language region names derived from Unicode CLDR via Node.js v24 ICU Intl.DisplayNames,
+     plus curated short display names and independent aliases for HK, TW, MO, CN and proxy regions.

@@ -1,0 +1,9 @@
+Node country codes
+GeoNames geographical database, https://www.geonames.org/
+https://download.geonames.org/export/dump/countryInfo.txt
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Meridian extracted ISO alpha-3 and alpha-2 codes for the 249 ISO entries
+already supported by its flag registry, sorted by alpha-3. No location
+requests or third-party images are involved in the name parser.

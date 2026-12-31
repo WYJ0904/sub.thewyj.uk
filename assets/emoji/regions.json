@@ -1,0 +1,5528 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-29T11:51:50Z",
+  "totalCount": 282,
+  "iso3166Alpha2Count": 249,
+  "extraRegionCount": 33,
+  "twemojiFlagCount": 262,
+  "regions": [
+    {
+      "code": "AC",
+      "iso": false,
+      "zhCn": "阿森松岛",
+      "zhCnFull": "阿森松岛",
+      "zhTw": "阿森松島",
+      "zhTwFull": "阿森松島",
+      "en": "Ascension Island",
+      "continent": "",
+      "twemojiKey": "1f1e6-1f1e8",
+      "flagKey": "sh-ac",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ac",
+        "ascension island",
+        "sh-ac",
+        "阿森松岛",
+        "阿森松島"
+      ]
+    },
+    {
+      "code": "AD",
+      "iso": true,
+      "zhCn": "安道尔",
+      "zhCnFull": "安道尔",
+      "zhTw": "安道爾",
+      "zhTwFull": "安道爾",
+      "en": "Andorra",
+      "continent": "Europe",
+      "twemojiKey": "1f1e6-1f1e9",
+      "flagKey": "ad",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ad",
+        "andorra",
+        "安道尔",
+        "安道爾"
+      ]
+    },
+    {
+      "code": "AE",
+      "iso": true,
+      "zhCn": "阿联酋",
+      "zhCnFull": "阿拉伯联合酋长国",
+      "zhTw": "阿聯酋",
+      "zhTwFull": "阿拉伯聯合大公國",
+      "en": "United Arab Emirates",
+      "continent": "Asia",
+      "twemojiKey": "1f1e6-1f1ea",
+      "flagKey": "ae",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ae",
+        "are",
+        "dubai",
+        "uae",
+        "united arab emirates",
+        "迪拜",
+        "阿拉伯联合酋长国",
+        "阿拉伯聯合大公國",
+        "阿联酋",
+        "阿聯酋"
+      ]
+    },
+    {
+      "code": "AF",
+      "iso": true,
+      "zhCn": "阿富汗",
+      "zhCnFull": "阿富汗",
+      "zhTw": "阿富汗",
+      "zhTwFull": "阿富汗",
+      "en": "Afghanistan",
+      "continent": "Asia",
+      "twemojiKey": "1f1e6-1f1eb",
+      "flagKey": "af",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "af",
+        "afghanistan",
+        "阿富汗"
+      ]
+    },
+    {
+      "code": "AFU",
+      "iso": false,
+      "zhCn": "非洲联盟",
+      "zhCnFull": "非洲联盟",
+      "zhTw": "非洲聯盟",
+      "zhTwFull": "非洲聯盟",
+      "en": "African Union",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "afu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "african union",
+        "afu",
+        "au org",
+        "非洲联盟",
+        "非洲聯盟"
+      ]
+    },
+    {
+      "code": "AG",
+      "iso": true,
+      "zhCn": "安提瓜和巴布达",
+      "zhCnFull": "安提瓜和巴布达",
+      "zhTw": "安地卡及巴布達",
+      "zhTwFull": "安地卡及巴布達",
+      "en": "Antigua and Barbuda",
+      "continent": "North America",
+      "twemojiKey": "1f1e6-1f1ec",
+      "flagKey": "ag",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ag",
+        "antigua & barbuda",
+        "antigua and barbuda",
+        "安地卡及巴布達",
+        "安提瓜和巴布达"
+      ]
+    },
+    {
+      "code": "AI",
+      "iso": true,
+      "zhCn": "安圭拉",
+      "zhCnFull": "安圭拉",
+      "zhTw": "安奎拉",
+      "zhTwFull": "安奎拉",
+      "en": "Anguilla",
+      "continent": "North America",
+      "twemojiKey": "1f1e6-1f1ee",
+      "flagKey": "ai",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ai",
+        "anguilla",
+        "安圭拉",
+        "安奎拉"
+      ]
+    },
+    {
+      "code": "AL",
+      "iso": true,
+      "zhCn": "阿尔巴尼亚",
+      "zhCnFull": "阿尔巴尼亚",
+      "zhTw": "阿爾巴尼亞",
+      "zhTwFull": "阿爾巴尼亞",
+      "en": "Albania",
+      "continent": "Europe",
+      "twemojiKey": "1f1e6-1f1f1",
+      "flagKey": "al",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "al",
+        "albania",
+        "阿尔巴尼亚",
+        "阿爾巴尼亞"
+      ]
+    },
+    {
+      "code": "AM",
+      "iso": true,
+      "zhCn": "亚美尼亚",
+      "zhCnFull": "亚美尼亚",
+      "zhTw": "亞美尼亞",
+      "zhTwFull": "亞美尼亞",
+      "en": "Armenia",
+      "continent": "Asia",
+      "twemojiKey": "1f1e6-1f1f2",
+      "flagKey": "am",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "am",
+        "armenia",
+        "亚美尼亚",
+        "亞美尼亞"
+      ]
+    },
+    {
+      "code": "AO",
+      "iso": true,
+      "zhCn": "安哥拉",
+      "zhCnFull": "安哥拉",
+      "zhTw": "安哥拉",
+      "zhTwFull": "安哥拉",
+      "en": "Angola",
+      "continent": "Africa",
+      "twemojiKey": "1f1e6-1f1f4",
+      "flagKey": "ao",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "angola",
+        "ao",
+        "安哥拉"
+      ]
+    },
+    {
+      "code": "AQ",
+      "iso": true,
+      "zhCn": "南极洲",
+      "zhCnFull": "南极洲",
+      "zhTw": "南極洲",
+      "zhTwFull": "南極洲",
+      "en": "Antarctica",
+      "continent": "Antarctica",
+      "twemojiKey": "1f1e6-1f1f6",
+      "flagKey": "aq",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "antarctica",
+        "aq",
+        "南极洲",
+        "南極洲"
+      ]
+    },
+    {
+      "code": "AR",
+      "iso": true,
+      "zhCn": "阿根廷",
+      "zhCnFull": "阿根廷",
+      "zhTw": "阿根廷",
+      "zhTwFull": "阿根廷",
+      "en": "Argentina",
+      "continent": "South America",
+      "twemojiKey": "1f1e6-1f1f7",
+      "flagKey": "ar",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ar",
+        "arg",
+        "argentina",
+        "阿根廷"
+      ]
+    },
+    {
+      "code": "ARAB",
+      "iso": false,
+      "zhCn": "阿拉伯国家联盟",
+      "zhCnFull": "阿拉伯国家联盟",
+      "zhTw": "阿拉伯國家聯盟",
+      "zhTwFull": "阿拉伯國家聯盟",
+      "en": "League of Arab States",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "arab",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "arab",
+        "arab league",
+        "league of arab states",
+        "阿拉伯国家联盟",
+        "阿拉伯國家聯盟"
+      ]
+    },
+    {
+      "code": "AS",
+      "iso": true,
+      "zhCn": "美属萨摩亚",
+      "zhCnFull": "美属萨摩亚",
+      "zhTw": "美屬薩摩亞",
+      "zhTwFull": "美屬薩摩亞",
+      "en": "American Samoa",
+      "continent": "Oceania",
+      "twemojiKey": "1f1e6-1f1f8",
+      "flagKey": "as",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "american samoa",
+        "as",
+        "美属萨摩亚",
+        "美屬薩摩亞"
+      ]
+    },
+    {
+      "code": "ASEAN",
+      "iso": false,
+      "zhCn": "东盟",
+      "zhCnFull": "东盟",
+      "zhTw": "東協",
+      "zhTwFull": "東協",
+      "en": "ASEAN",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "asean",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "asean",
+        "association of southeast asian nations",
+        "southeast asian nations",
+        "东盟",
+        "東協"
+      ]
+    },
+    {
+      "code": "AT",
+      "iso": true,
+      "zhCn": "奥地利",
+      "zhCnFull": "奥地利",
+      "zhTw": "奧地利",
+      "zhTwFull": "奧地利",
+      "en": "Austria",
+      "continent": "Europe",
+      "twemojiKey": "1f1e6-1f1f9",
+      "flagKey": "at",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "at",
+        "austria",
+        "aut",
+        "vienna",
+        "奥地利",
+        "奧地利"
+      ]
+    },
+    {
+      "code": "AU",
+      "iso": true,
+      "zhCn": "澳大利亚",
+      "zhCnFull": "澳大利亚",
+      "zhTw": "澳洲",
+      "zhTwFull": "澳洲",
+      "en": "Australia",
+      "continent": "Oceania",
+      "twemojiKey": "1f1e6-1f1fa",
+      "flagKey": "au",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "au",
+        "aus",
+        "australia",
+        "sydney",
+        "澳大利亚",
+        "澳洲"
+      ]
+    },
+    {
+      "code": "AW",
+      "iso": true,
+      "zhCn": "阿鲁巴",
+      "zhCnFull": "阿鲁巴",
+      "zhTw": "荷屬阿魯巴",
+      "zhTwFull": "荷屬阿魯巴",
+      "en": "Aruba",
+      "continent": "North America",
+      "twemojiKey": "1f1e6-1f1fc",
+      "flagKey": "aw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "aruba",
+        "aw",
+        "荷屬阿魯巴",
+        "阿鲁巴"
+      ]
+    },
+    {
+      "code": "AX",
+      "iso": true,
+      "zhCn": "奥兰群岛",
+      "zhCnFull": "奥兰群岛",
+      "zhTw": "奧蘭群島",
+      "zhTwFull": "奧蘭群島",
+      "en": "Aland Islands",
+      "continent": "Europe",
+      "twemojiKey": "1f1e6-1f1fd",
+      "flagKey": "ax",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "aland islands",
+        "ax",
+        "åland islands",
+        "奥兰群岛",
+        "奧蘭群島"
+      ]
+    },
+    {
+      "code": "AZ",
+      "iso": true,
+      "zhCn": "阿塞拜疆",
+      "zhCnFull": "阿塞拜疆",
+      "zhTw": "亞塞拜然",
+      "zhTwFull": "亞塞拜然",
+      "en": "Azerbaijan",
+      "continent": "Asia",
+      "twemojiKey": "1f1e6-1f1ff",
+      "flagKey": "az",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "az",
+        "azerbaijan",
+        "亞塞拜然",
+        "阿塞拜疆"
+      ]
+    },
+    {
+      "code": "BA",
+      "iso": true,
+      "zhCn": "波斯尼亚和黑塞哥维那",
+      "zhCnFull": "波斯尼亚和黑塞哥维那",
+      "zhTw": "波士尼亞與赫塞哥維納",
+      "zhTwFull": "波士尼亞與赫塞哥維納",
+      "en": "Bosnia and Herzegovina",
+      "continent": "Europe",
+      "twemojiKey": "1f1e7-1f1e6",
+      "flagKey": "ba",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ba",
+        "bosnia & herzegovina",
+        "bosnia and herzegovina",
+        "波士尼亞與赫塞哥維納",
+        "波斯尼亚和黑塞哥维那"
+      ]
+    },
+    {
+      "code": "BB",
+      "iso": true,
+      "zhCn": "巴巴多斯",
+      "zhCnFull": "巴巴多斯",
+      "zhTw": "巴貝多",
+      "zhTwFull": "巴貝多",
+      "en": "Barbados",
+      "continent": "North America",
+      "twemojiKey": "1f1e7-1f1e7",
+      "flagKey": "bb",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "barbados",
+        "bb",
+        "巴巴多斯",
+        "巴貝多"
+      ]
+    },
+    {
+      "code": "BD",
+      "iso": true,
+      "zhCn": "孟加拉国",
+      "zhCnFull": "孟加拉国",
+      "zhTw": "孟加拉",
+      "zhTwFull": "孟加拉",
+      "en": "Bangladesh",
+      "continent": "Asia",
+      "twemojiKey": "1f1e7-1f1e9",
+      "flagKey": "bd",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bangladesh",
+        "bd",
+        "孟加拉",
+        "孟加拉国"
+      ]
+    },
+    {
+      "code": "BE",
+      "iso": true,
+      "zhCn": "比利时",
+      "zhCnFull": "比利时",
+      "zhTw": "比利時",
+      "zhTwFull": "比利時",
+      "en": "Belgium",
+      "continent": "Europe",
+      "twemojiKey": "1f1e7-1f1ea",
+      "flagKey": "be",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "be",
+        "bel",
+        "belgium",
+        "brussels",
+        "比利时",
+        "比利時"
+      ]
+    },
+    {
+      "code": "BF",
+      "iso": true,
+      "zhCn": "布基纳法索",
+      "zhCnFull": "布基纳法索",
+      "zhTw": "布吉納法索",
+      "zhTwFull": "布吉納法索",
+      "en": "Burkina Faso",
+      "continent": "Africa",
+      "twemojiKey": "1f1e7-1f1eb",
+      "flagKey": "bf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bf",
+        "burkina faso",
+        "布吉納法索",
+        "布基纳法索"
+      ]
+    },
+    {
+      "code": "BG",
+      "iso": true,
+      "zhCn": "保加利亚",
+      "zhCnFull": "保加利亚",
+      "zhTw": "保加利亞",
+      "zhTwFull": "保加利亞",
+      "en": "Bulgaria",
+      "continent": "Europe",
+      "twemojiKey": "1f1e7-1f1ec",
+      "flagKey": "bg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bg",
+        "bulgaria",
+        "保加利亚",
+        "保加利亞"
+      ]
+    },
+    {
+      "code": "BH",
+      "iso": true,
+      "zhCn": "巴林",
+      "zhCnFull": "巴林",
+      "zhTw": "巴林",
+      "zhTwFull": "巴林",
+      "en": "Bahrain",
+      "continent": "Asia",
+      "twemojiKey": "1f1e7-1f1ed",
+      "flagKey": "bh",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bahrain",
+        "bh",
+        "巴林"
+      ]
+    },
+    {
+      "code": "BI",
+      "iso": true,
+      "zhCn": "布隆迪",
+      "zhCnFull": "布隆迪",
+      "zhTw": "蒲隆地",
+      "zhTwFull": "蒲隆地",
+      "en": "Burundi",
+      "continent": "Africa",
+      "twemojiKey": "1f1e7-1f1ee",
+      "flagKey": "bi",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bi",
+        "burundi",
+        "布隆迪",
+        "蒲隆地"
+      ]
+    },
+    {
+      "code": "BJ",
+      "iso": true,
+      "zhCn": "贝宁",
+      "zhCnFull": "贝宁",
+      "zhTw": "貝南",
+      "zhTwFull": "貝南",
+      "en": "Benin",
+      "continent": "Africa",
+      "twemojiKey": "1f1e7-1f1ef",
+      "flagKey": "bj",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "benin",
+        "bj",
+        "貝南",
+        "贝宁"
+      ]
+    },
+    {
+      "code": "BL",
+      "iso": true,
+      "zhCn": "圣巴泰勒米",
+      "zhCnFull": "圣巴泰勒米",
+      "zhTw": "聖巴瑟米",
+      "zhTwFull": "聖巴瑟米",
+      "en": "Saint Barthélemy",
+      "continent": "North America",
+      "twemojiKey": "1f1e7-1f1f1",
+      "flagKey": "bl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bl",
+        "saint barthélemy",
+        "st. barthélemy",
+        "圣巴泰勒米",
+        "聖巴瑟米"
+      ]
+    },
+    {
+      "code": "BM",
+      "iso": true,
+      "zhCn": "百慕大",
+      "zhCnFull": "百慕大",
+      "zhTw": "百慕達",
+      "zhTwFull": "百慕達",
+      "en": "Bermuda",
+      "continent": "North America",
+      "twemojiKey": "1f1e7-1f1f2",
+      "flagKey": "bm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bermuda",
+        "bm",
+        "百慕大",
+        "百慕達"
+      ]
+    },
+    {
+      "code": "BN",
+      "iso": true,
+      "zhCn": "文莱",
+      "zhCnFull": "文莱",
+      "zhTw": "汶萊",
+      "zhTwFull": "汶萊",
+      "en": "Brunei Darussalam",
+      "continent": "Asia",
+      "twemojiKey": "1f1e7-1f1f3",
+      "flagKey": "bn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bn",
+        "brunei",
+        "brunei darussalam",
+        "文莱",
+        "汶萊"
+      ]
+    },
+    {
+      "code": "BO",
+      "iso": true,
+      "zhCn": "玻利维亚",
+      "zhCnFull": "玻利维亚",
+      "zhTw": "玻利維亞",
+      "zhTwFull": "玻利維亞",
+      "en": "Bolivia",
+      "continent": "South America",
+      "twemojiKey": "1f1e7-1f1f4",
+      "flagKey": "bo",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bo",
+        "bolivia",
+        "玻利維亞",
+        "玻利维亚"
+      ]
+    },
+    {
+      "code": "BQ",
+      "iso": true,
+      "zhCn": "荷属加勒比区",
+      "zhCnFull": "荷属加勒比区",
+      "zhTw": "荷蘭加勒比區",
+      "zhTwFull": "荷蘭加勒比區",
+      "en": "Bonaire, Sint Eustatius and Saba",
+      "continent": "North America",
+      "twemojiKey": "1f1e7-1f1f6",
+      "flagKey": "bq",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bonaire, sint eustatius and saba",
+        "bq",
+        "caribbean netherlands",
+        "荷属加勒比区",
+        "荷蘭加勒比區"
+      ]
+    },
+    {
+      "code": "BQ-BO",
+      "iso": false,
+      "zhCn": "博奈尔",
+      "zhCnFull": "博奈尔",
+      "zhTw": "博奈爾",
+      "zhTwFull": "博奈爾",
+      "en": "Bonaire",
+      "continent": "North America",
+      "twemojiKey": null,
+      "flagKey": "bq-bo",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bonaire",
+        "bq-bo",
+        "博奈尔",
+        "博奈爾"
+      ]
+    },
+    {
+      "code": "BQ-SE",
+      "iso": false,
+      "zhCn": "圣尤斯特歇斯",
+      "zhCnFull": "圣尤斯特歇斯",
+      "zhTw": "聖佑達修斯",
+      "zhTwFull": "聖佑達修斯",
+      "en": "Sint Eustatius",
+      "continent": "North America",
+      "twemojiKey": null,
+      "flagKey": "bq-se",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bq-se",
+        "sint eustatius",
+        "圣尤斯特歇斯",
+        "聖佑達修斯"
+      ]
+    },
+    {
+      "code": "BR",
+      "iso": true,
+      "zhCn": "巴西",
+      "zhCnFull": "巴西",
+      "zhTw": "巴西",
+      "zhTwFull": "巴西",
+      "en": "Brazil",
+      "continent": "South America",
+      "twemojiKey": "1f1e7-1f1f7",
+      "flagKey": "br",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "br",
+        "bra",
+        "brazil",
+        "sao paulo",
+        "巴西"
+      ]
+    },
+    {
+      "code": "BS",
+      "iso": true,
+      "zhCn": "巴哈马",
+      "zhCnFull": "巴哈马",
+      "zhTw": "巴哈馬",
+      "zhTwFull": "巴哈馬",
+      "en": "Bahamas",
+      "continent": "North America",
+      "twemojiKey": "1f1e7-1f1f8",
+      "flagKey": "bs",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bahamas",
+        "bs",
+        "巴哈馬",
+        "巴哈马"
+      ]
+    },
+    {
+      "code": "BT",
+      "iso": true,
+      "zhCn": "不丹",
+      "zhCnFull": "不丹",
+      "zhTw": "不丹",
+      "zhTwFull": "不丹",
+      "en": "Bhutan",
+      "continent": "Asia",
+      "twemojiKey": "1f1e7-1f1f9",
+      "flagKey": "bt",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bhutan",
+        "bt",
+        "不丹"
+      ]
+    },
+    {
+      "code": "BV",
+      "iso": true,
+      "zhCn": "布韦岛",
+      "zhCnFull": "布韦岛",
+      "zhTw": "布威島",
+      "zhTwFull": "布威島",
+      "en": "Bouvet Island",
+      "continent": "South America",
+      "twemojiKey": "1f1e7-1f1fb",
+      "flagKey": "bv",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bouvet island",
+        "bv",
+        "布威島",
+        "布韦岛"
+      ]
+    },
+    {
+      "code": "BW",
+      "iso": true,
+      "zhCn": "博茨瓦纳",
+      "zhCnFull": "博茨瓦纳",
+      "zhTw": "波札那",
+      "zhTwFull": "波札那",
+      "en": "Botswana",
+      "continent": "Africa",
+      "twemojiKey": "1f1e7-1f1fc",
+      "flagKey": "bw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "botswana",
+        "bw",
+        "博茨瓦纳",
+        "波札那"
+      ]
+    },
+    {
+      "code": "BY",
+      "iso": true,
+      "zhCn": "白俄罗斯",
+      "zhCnFull": "白俄罗斯",
+      "zhTw": "白俄羅斯",
+      "zhTwFull": "白俄羅斯",
+      "en": "Belarus",
+      "continent": "Europe",
+      "twemojiKey": "1f1e7-1f1fe",
+      "flagKey": "by",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "belarus",
+        "by",
+        "白俄罗斯",
+        "白俄羅斯"
+      ]
+    },
+    {
+      "code": "BZ",
+      "iso": true,
+      "zhCn": "伯利兹",
+      "zhCnFull": "伯利兹",
+      "zhTw": "貝里斯",
+      "zhTwFull": "貝里斯",
+      "en": "Belize",
+      "continent": "North America",
+      "twemojiKey": "1f1e7-1f1ff",
+      "flagKey": "bz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "belize",
+        "bz",
+        "伯利兹",
+        "貝里斯"
+      ]
+    },
+    {
+      "code": "CA",
+      "iso": true,
+      "zhCn": "加拿大",
+      "zhCnFull": "加拿大",
+      "zhTw": "加拿大",
+      "zhTwFull": "加拿大",
+      "en": "Canada",
+      "continent": "North America",
+      "twemojiKey": "1f1e8-1f1e6",
+      "flagKey": "ca",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ca",
+        "can",
+        "canada",
+        "toronto",
+        "vancouver",
+        "加拿大"
+      ]
+    },
+    {
+      "code": "CC",
+      "iso": true,
+      "zhCn": "科科斯（基林）群岛",
+      "zhCnFull": "科科斯（基林）群岛",
+      "zhTw": "科克斯（基靈）群島",
+      "zhTwFull": "科克斯（基靈）群島",
+      "en": "Cocos (Keeling) Islands",
+      "continent": "Oceania",
+      "twemojiKey": "1f1e8-1f1e8",
+      "flagKey": "cc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cc",
+        "cocos (keeling) islands",
+        "科克斯（基靈）群島",
+        "科科斯（基林）群岛"
+      ]
+    },
+    {
+      "code": "CD",
+      "iso": true,
+      "zhCn": "刚果（金）",
+      "zhCnFull": "刚果（金）",
+      "zhTw": "剛果（金夏沙）",
+      "zhTwFull": "剛果（金夏沙）",
+      "en": "Democratic Republic of the Congo",
+      "continent": "Africa",
+      "twemojiKey": "1f1e8-1f1e9",
+      "flagKey": "cd",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cd",
+        "congo - kinshasa",
+        "democratic republic of the congo",
+        "刚果（金）",
+        "剛果（金夏沙）"
+      ]
+    },
+    {
+      "code": "CEFTA",
+      "iso": false,
+      "zhCn": "中欧自由贸易协定",
+      "zhCnFull": "中欧自由贸易协定",
+      "zhTw": "中歐自由貿易協定",
+      "zhTwFull": "中歐自由貿易協定",
+      "en": "CEFTA",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "cefta",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cefta",
+        "central european free trade agreement",
+        "中欧自由贸易协定",
+        "中歐自由貿易協定"
+      ]
+    },
+    {
+      "code": "CF",
+      "iso": true,
+      "zhCn": "中非共和国",
+      "zhCnFull": "中非共和国",
+      "zhTw": "中非共和國",
+      "zhTwFull": "中非共和國",
+      "en": "Central African Republic",
+      "continent": "Africa",
+      "twemojiKey": "1f1e8-1f1eb",
+      "flagKey": "cf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "central african republic",
+        "cf",
+        "中非共和国",
+        "中非共和國"
+      ]
+    },
+    {
+      "code": "CG",
+      "iso": true,
+      "zhCn": "刚果（布）",
+      "zhCnFull": "刚果（布）",
+      "zhTw": "剛果（布拉薩）",
+      "zhTwFull": "剛果（布拉薩）",
+      "en": "Republic of the Congo",
+      "continent": "Africa",
+      "twemojiKey": "1f1e8-1f1ec",
+      "flagKey": "cg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cg",
+        "congo - brazzaville",
+        "republic of the congo",
+        "刚果（布）",
+        "剛果（布拉薩）"
+      ]
+    },
+    {
+      "code": "CH",
+      "iso": true,
+      "zhCn": "瑞士",
+      "zhCnFull": "瑞士",
+      "zhTw": "瑞士",
+      "zhTwFull": "瑞士",
+      "en": "Switzerland",
+      "continent": "Europe",
+      "twemojiKey": "1f1e8-1f1ed",
+      "flagKey": "ch",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ch",
+        "che",
+        "switzerland",
+        "zurich",
+        "瑞士"
+      ]
+    },
+    {
+      "code": "CI",
+      "iso": true,
+      "zhCn": "科特迪瓦",
+      "zhCnFull": "科特迪瓦",
+      "zhTw": "象牙海岸",
+      "zhTwFull": "象牙海岸",
+      "en": "Côte d'Ivoire",
+      "continent": "Africa",
+      "twemojiKey": "1f1e8-1f1ee",
+      "flagKey": "ci",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ci",
+        "côte d'ivoire",
+        "côte d’ivoire",
+        "科特迪瓦",
+        "象牙海岸"
+      ]
+    },
+    {
+      "code": "CK",
+      "iso": true,
+      "zhCn": "库克群岛",
+      "zhCnFull": "库克群岛",
+      "zhTw": "庫克群島",
+      "zhTwFull": "庫克群島",
+      "en": "Cook Islands",
+      "continent": "Oceania",
+      "twemojiKey": "1f1e8-1f1f0",
+      "flagKey": "ck",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ck",
+        "cook islands",
+        "库克群岛",
+        "庫克群島"
+      ]
+    },
+    {
+      "code": "CL",
+      "iso": true,
+      "zhCn": "智利",
+      "zhCnFull": "智利",
+      "zhTw": "智利",
+      "zhTwFull": "智利",
+      "en": "Chile",
+      "continent": "South America",
+      "twemojiKey": "1f1e8-1f1f1",
+      "flagKey": "cl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "chile",
+        "chl",
+        "cl",
+        "智利"
+      ]
+    },
+    {
+      "code": "CM",
+      "iso": true,
+      "zhCn": "喀麦隆",
+      "zhCnFull": "喀麦隆",
+      "zhTw": "喀麥隆",
+      "zhTwFull": "喀麥隆",
+      "en": "Cameroon",
+      "continent": "Africa",
+      "twemojiKey": "1f1e8-1f1f2",
+      "flagKey": "cm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cameroon",
+        "cm",
+        "喀麥隆",
+        "喀麦隆"
+      ]
+    },
+    {
+      "code": "CN",
+      "iso": true,
+      "zhCn": "中国",
+      "zhCnFull": "中国",
+      "zhTw": "中國",
+      "zhTwFull": "中國",
+      "en": "China",
+      "continent": "Asia",
+      "twemojiKey": "1f1e8-1f1f3",
+      "flagKey": "cn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "china",
+        "chn",
+        "cn",
+        "mainland china",
+        "prc",
+        "zh-cn",
+        "中",
+        "中国",
+        "中国大陆",
+        "中國",
+        "中國大陸"
+      ]
+    },
+    {
+      "code": "CO",
+      "iso": true,
+      "zhCn": "哥伦比亚",
+      "zhCnFull": "哥伦比亚",
+      "zhTw": "哥倫比亞",
+      "zhTwFull": "哥倫比亞",
+      "en": "Colombia",
+      "continent": "South America",
+      "twemojiKey": "1f1e8-1f1f4",
+      "flagKey": "co",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "co",
+        "col",
+        "colombia",
+        "哥伦比亚",
+        "哥倫比亞"
+      ]
+    },
+    {
+      "code": "CP",
+      "iso": false,
+      "zhCn": "克利珀顿岛",
+      "zhCnFull": "克利珀顿岛",
+      "zhTw": "克里派頓島",
+      "zhTwFull": "克里派頓島",
+      "en": "Clipperton Island",
+      "continent": "North America",
+      "twemojiKey": "1f1e8-1f1f5",
+      "flagKey": "cp",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "clipperton island",
+        "cp",
+        "克利珀顿岛",
+        "克里派頓島"
+      ]
+    },
+    {
+      "code": "CQ",
+      "iso": false,
+      "zhCn": "萨克岛",
+      "zhCnFull": "萨克岛",
+      "zhTw": "薩克島",
+      "zhTwFull": "薩克島",
+      "en": "Sark",
+      "continent": "",
+      "twemojiKey": "1f1e8-1f1f6",
+      "flagKey": "cq",
+      "flagSource": "twemoji-svg",
+      "aliases": [
+        "cq",
+        "sark",
+        "萨克岛",
+        "薩克島"
+      ]
+    },
+    {
+      "code": "CR",
+      "iso": true,
+      "zhCn": "哥斯达黎加",
+      "zhCnFull": "哥斯达黎加",
+      "zhTw": "哥斯大黎加",
+      "zhTwFull": "哥斯大黎加",
+      "en": "Costa Rica",
+      "continent": "North America",
+      "twemojiKey": "1f1e8-1f1f7",
+      "flagKey": "cr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "costa rica",
+        "cr",
+        "哥斯大黎加",
+        "哥斯达黎加"
+      ]
+    },
+    {
+      "code": "CU",
+      "iso": true,
+      "zhCn": "古巴",
+      "zhCnFull": "古巴",
+      "zhTw": "古巴",
+      "zhTwFull": "古巴",
+      "en": "Cuba",
+      "continent": "North America",
+      "twemojiKey": "1f1e8-1f1fa",
+      "flagKey": "cu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cu",
+        "cuba",
+        "古巴"
+      ]
+    },
+    {
+      "code": "CV",
+      "iso": true,
+      "zhCn": "佛得角",
+      "zhCnFull": "佛得角",
+      "zhTw": "維德角",
+      "zhTwFull": "維德角",
+      "en": "Cabo Verde",
+      "continent": "Africa",
+      "twemojiKey": "1f1e8-1f1fb",
+      "flagKey": "cv",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cabo verde",
+        "cape verde",
+        "cv",
+        "佛得角",
+        "維德角"
+      ]
+    },
+    {
+      "code": "CW",
+      "iso": true,
+      "zhCn": "库拉索",
+      "zhCnFull": "库拉索",
+      "zhTw": "庫拉索",
+      "zhTwFull": "庫拉索",
+      "en": "Curaçao",
+      "continent": "North America",
+      "twemojiKey": "1f1e8-1f1fc",
+      "flagKey": "cw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "curaçao",
+        "cw",
+        "库拉索",
+        "庫拉索"
+      ]
+    },
+    {
+      "code": "CX",
+      "iso": true,
+      "zhCn": "圣诞岛",
+      "zhCnFull": "圣诞岛",
+      "zhTw": "聖誕島",
+      "zhTwFull": "聖誕島",
+      "en": "Christmas Island",
+      "continent": "Oceania",
+      "twemojiKey": "1f1e8-1f1fd",
+      "flagKey": "cx",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "christmas island",
+        "cx",
+        "圣诞岛",
+        "聖誕島"
+      ]
+    },
+    {
+      "code": "CY",
+      "iso": true,
+      "zhCn": "塞浦路斯",
+      "zhCnFull": "塞浦路斯",
+      "zhTw": "賽普勒斯",
+      "zhTwFull": "賽普勒斯",
+      "en": "Cyprus",
+      "continent": "Asia",
+      "twemojiKey": "1f1e8-1f1fe",
+      "flagKey": "cy",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cy",
+        "cyprus",
+        "塞浦路斯",
+        "賽普勒斯"
+      ]
+    },
+    {
+      "code": "CZ",
+      "iso": true,
+      "zhCn": "捷克",
+      "zhCnFull": "捷克",
+      "zhTw": "捷克",
+      "zhTwFull": "捷克",
+      "en": "Czechia",
+      "continent": "Europe",
+      "twemojiKey": "1f1e8-1f1ff",
+      "flagKey": "cz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cz",
+        "cze",
+        "czech republic",
+        "czechia",
+        "捷克"
+      ]
+    },
+    {
+      "code": "DE",
+      "iso": true,
+      "zhCn": "德国",
+      "zhCnFull": "德国",
+      "zhTw": "德國",
+      "zhTwFull": "德國",
+      "en": "Germany",
+      "continent": "Europe",
+      "twemojiKey": "1f1e9-1f1ea",
+      "flagKey": "de",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "de",
+        "deu",
+        "deutschland",
+        "frankfurt",
+        "ger",
+        "germany",
+        "德",
+        "德国",
+        "德國",
+        "法兰克福"
+      ]
+    },
+    {
+      "code": "DG",
+      "iso": false,
+      "zhCn": "迪戈加西亚",
+      "zhCnFull": "迪戈加西亚岛",
+      "zhTw": "迪亞哥加西亞",
+      "zhTwFull": "迪亞哥加西亞島",
+      "en": "Diego Garcia",
+      "continent": "Africa",
+      "twemojiKey": "1f1e9-1f1ec",
+      "flagKey": "dg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "dg",
+        "diego garcia",
+        "迪亞哥加西亞",
+        "迪亞哥加西亞島",
+        "迪戈加西亚",
+        "迪戈加西亚岛"
+      ]
+    },
+    {
+      "code": "DJ",
+      "iso": true,
+      "zhCn": "吉布提",
+      "zhCnFull": "吉布提",
+      "zhTw": "吉布地",
+      "zhTwFull": "吉布地",
+      "en": "Djibouti",
+      "continent": "Africa",
+      "twemojiKey": "1f1e9-1f1ef",
+      "flagKey": "dj",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "dj",
+        "djibouti",
+        "吉布地",
+        "吉布提"
+      ]
+    },
+    {
+      "code": "DK",
+      "iso": true,
+      "zhCn": "丹麦",
+      "zhCnFull": "丹麦",
+      "zhTw": "丹麥",
+      "zhTwFull": "丹麥",
+      "en": "Denmark",
+      "continent": "Europe",
+      "twemojiKey": "1f1e9-1f1f0",
+      "flagKey": "dk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "denmark",
+        "dk",
+        "dnk",
+        "丹麥",
+        "丹麦"
+      ]
+    },
+    {
+      "code": "DM",
+      "iso": true,
+      "zhCn": "多米尼克",
+      "zhCnFull": "多米尼克",
+      "zhTw": "多米尼克",
+      "zhTwFull": "多米尼克",
+      "en": "Dominica",
+      "continent": "North America",
+      "twemojiKey": "1f1e9-1f1f2",
+      "flagKey": "dm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "dm",
+        "dominica",
+        "多米尼克"
+      ]
+    },
+    {
+      "code": "DO",
+      "iso": true,
+      "zhCn": "多米尼加共和国",
+      "zhCnFull": "多米尼加共和国",
+      "zhTw": "多明尼加共和國",
+      "zhTwFull": "多明尼加共和國",
+      "en": "Dominican Republic",
+      "continent": "North America",
+      "twemojiKey": "1f1e9-1f1f4",
+      "flagKey": "do",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "do",
+        "dominican republic",
+        "多明尼加共和國",
+        "多米尼加共和国"
+      ]
+    },
+    {
+      "code": "DZ",
+      "iso": true,
+      "zhCn": "阿尔及利亚",
+      "zhCnFull": "阿尔及利亚",
+      "zhTw": "阿爾及利亞",
+      "zhTwFull": "阿爾及利亞",
+      "en": "Algeria",
+      "continent": "Africa",
+      "twemojiKey": "1f1e9-1f1ff",
+      "flagKey": "dz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "algeria",
+        "dz",
+        "阿尔及利亚",
+        "阿爾及利亞"
+      ]
+    },
+    {
+      "code": "EA",
+      "iso": false,
+      "zhCn": "休达及梅利利亚",
+      "zhCnFull": "休达及梅利利亚",
+      "zhTw": "休達與梅利利亞",
+      "zhTwFull": "休達與梅利利亞",
+      "en": "Ceuta & Melilla",
+      "continent": "",
+      "twemojiKey": "1f1ea-1f1e6",
+      "flagKey": "ea",
+      "flagSource": "twemoji-svg",
+      "aliases": [
+        "ceuta",
+        "ceuta & melilla",
+        "ea",
+        "melilla",
+        "休达及梅利利亚",
+        "休達與梅利利亞"
+      ]
+    },
+    {
+      "code": "EAC",
+      "iso": false,
+      "zhCn": "东非共同体",
+      "zhCnFull": "东非共同体",
+      "zhTw": "東非共同體",
+      "zhTwFull": "東非共同體",
+      "en": "East African Community",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "eac",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "eac",
+        "east african community",
+        "东非共同体",
+        "東非共同體"
+      ]
+    },
+    {
+      "code": "EC",
+      "iso": true,
+      "zhCn": "厄瓜多尔",
+      "zhCnFull": "厄瓜多尔",
+      "zhTw": "厄瓜多",
+      "zhTwFull": "厄瓜多",
+      "en": "Ecuador",
+      "continent": "South America",
+      "twemojiKey": "1f1ea-1f1e8",
+      "flagKey": "ec",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ec",
+        "ecuador",
+        "厄瓜多",
+        "厄瓜多尔"
+      ]
+    },
+    {
+      "code": "EE",
+      "iso": true,
+      "zhCn": "爱沙尼亚",
+      "zhCnFull": "爱沙尼亚",
+      "zhTw": "愛沙尼亞",
+      "zhTwFull": "愛沙尼亞",
+      "en": "Estonia",
+      "continent": "Europe",
+      "twemojiKey": "1f1ea-1f1ea",
+      "flagKey": "ee",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ee",
+        "estonia",
+        "愛沙尼亞",
+        "爱沙尼亚"
+      ]
+    },
+    {
+      "code": "EG",
+      "iso": true,
+      "zhCn": "埃及",
+      "zhCnFull": "埃及",
+      "zhTw": "埃及",
+      "zhTwFull": "埃及",
+      "en": "Egypt",
+      "continent": "Africa",
+      "twemojiKey": "1f1ea-1f1ec",
+      "flagKey": "eg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "eg",
+        "egy",
+        "egypt",
+        "埃及"
+      ]
+    },
+    {
+      "code": "EH",
+      "iso": true,
+      "zhCn": "西撒哈拉",
+      "zhCnFull": "西撒哈拉",
+      "zhTw": "西撒哈拉",
+      "zhTwFull": "西撒哈拉",
+      "en": "Western Sahara",
+      "continent": "Africa",
+      "twemojiKey": "1f1ea-1f1ed",
+      "flagKey": "eh",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "eh",
+        "western sahara",
+        "西撒哈拉"
+      ]
+    },
+    {
+      "code": "ER",
+      "iso": true,
+      "zhCn": "厄立特里亚",
+      "zhCnFull": "厄立特里亚",
+      "zhTw": "厄利垂亞",
+      "zhTwFull": "厄利垂亞",
+      "en": "Eritrea",
+      "continent": "Africa",
+      "twemojiKey": "1f1ea-1f1f7",
+      "flagKey": "er",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "er",
+        "eritrea",
+        "厄利垂亞",
+        "厄立特里亚"
+      ]
+    },
+    {
+      "code": "ES",
+      "iso": true,
+      "zhCn": "西班牙",
+      "zhCnFull": "西班牙",
+      "zhTw": "西班牙",
+      "zhTwFull": "西班牙",
+      "en": "Spain",
+      "continent": "Europe",
+      "twemojiKey": "1f1ea-1f1f8",
+      "flagKey": "es",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "es",
+        "esp",
+        "madrid",
+        "spain",
+        "西班牙"
+      ]
+    },
+    {
+      "code": "ES-CT",
+      "iso": false,
+      "zhCn": "加泰罗尼亚",
+      "zhCnFull": "加泰罗尼亚",
+      "zhTw": "加泰隆尼亞",
+      "zhTwFull": "加泰隆尼亞",
+      "en": "Catalonia",
+      "continent": "Europe",
+      "twemojiKey": null,
+      "flagKey": "es-ct",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "catalonia",
+        "es-ct",
+        "加泰罗尼亚",
+        "加泰隆尼亞"
+      ]
+    },
+    {
+      "code": "ES-GA",
+      "iso": false,
+      "zhCn": "加利西亚",
+      "zhCnFull": "加利西亚",
+      "zhTw": "加利西亞",
+      "zhTwFull": "加利西亞",
+      "en": "Galicia",
+      "continent": "Europe",
+      "twemojiKey": null,
+      "flagKey": "es-ga",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "es-ga",
+        "galicia",
+        "加利西亚",
+        "加利西亞"
+      ]
+    },
+    {
+      "code": "ES-PV",
+      "iso": false,
+      "zhCn": "巴斯克地区",
+      "zhCnFull": "巴斯克地区",
+      "zhTw": "巴斯克地區",
+      "zhTwFull": "巴斯克地區",
+      "en": "Basque Country",
+      "continent": "Europe",
+      "twemojiKey": null,
+      "flagKey": "es-pv",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "basque country",
+        "es-pv",
+        "巴斯克地区",
+        "巴斯克地區"
+      ]
+    },
+    {
+      "code": "ET",
+      "iso": true,
+      "zhCn": "埃塞俄比亚",
+      "zhCnFull": "埃塞俄比亚",
+      "zhTw": "衣索比亞",
+      "zhTwFull": "衣索比亞",
+      "en": "Ethiopia",
+      "continent": "Africa",
+      "twemojiKey": "1f1ea-1f1f9",
+      "flagKey": "et",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "et",
+        "ethiopia",
+        "埃塞俄比亚",
+        "衣索比亞"
+      ]
+    },
+    {
+      "code": "EU",
+      "iso": false,
+      "zhCn": "欧盟",
+      "zhCnFull": "欧盟",
+      "zhTw": "歐盟",
+      "zhTwFull": "歐盟",
+      "en": "European Union",
+      "continent": "",
+      "twemojiKey": "1f1ea-1f1fa",
+      "flagKey": "eu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "eu",
+        "europe",
+        "european union",
+        "欧洲联盟",
+        "欧盟",
+        "歐盟"
+      ]
+    },
+    {
+      "code": "FI",
+      "iso": true,
+      "zhCn": "芬兰",
+      "zhCnFull": "芬兰",
+      "zhTw": "芬蘭",
+      "zhTwFull": "芬蘭",
+      "en": "Finland",
+      "continent": "Europe",
+      "twemojiKey": "1f1eb-1f1ee",
+      "flagKey": "fi",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "fi",
+        "fin",
+        "finland",
+        "helsinki",
+        "芬兰",
+        "芬蘭"
+      ]
+    },
+    {
+      "code": "FJ",
+      "iso": true,
+      "zhCn": "斐济",
+      "zhCnFull": "斐济",
+      "zhTw": "斐濟",
+      "zhTwFull": "斐濟",
+      "en": "Fiji",
+      "continent": "Oceania",
+      "twemojiKey": "1f1eb-1f1ef",
+      "flagKey": "fj",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "fiji",
+        "fj",
+        "斐济",
+        "斐濟"
+      ]
+    },
+    {
+      "code": "FK",
+      "iso": true,
+      "zhCn": "福克兰群岛",
+      "zhCnFull": "福克兰群岛",
+      "zhTw": "福克蘭群島",
+      "zhTwFull": "福克蘭群島",
+      "en": "Falkland Islands",
+      "continent": "South America",
+      "twemojiKey": "1f1eb-1f1f0",
+      "flagKey": "fk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "falkland islands",
+        "fk",
+        "福克兰群岛",
+        "福克蘭群島"
+      ]
+    },
+    {
+      "code": "FM",
+      "iso": true,
+      "zhCn": "密克罗尼西亚",
+      "zhCnFull": "密克罗尼西亚",
+      "zhTw": "密克羅尼西亞",
+      "zhTwFull": "密克羅尼西亞",
+      "en": "Federated States of Micronesia",
+      "continent": "Oceania",
+      "twemojiKey": "1f1eb-1f1f2",
+      "flagKey": "fm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "federated states of micronesia",
+        "fm",
+        "micronesia",
+        "密克罗尼西亚",
+        "密克羅尼西亞"
+      ]
+    },
+    {
+      "code": "FO",
+      "iso": true,
+      "zhCn": "法罗群岛",
+      "zhCnFull": "法罗群岛",
+      "zhTw": "法羅群島",
+      "zhTwFull": "法羅群島",
+      "en": "Faroe Islands",
+      "continent": "Europe",
+      "twemojiKey": "1f1eb-1f1f4",
+      "flagKey": "fo",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "faroe islands",
+        "fo",
+        "法罗群岛",
+        "法羅群島"
+      ]
+    },
+    {
+      "code": "FR",
+      "iso": true,
+      "zhCn": "法国",
+      "zhCnFull": "法国",
+      "zhTw": "法國",
+      "zhTwFull": "法國",
+      "en": "France",
+      "continent": "Europe",
+      "twemojiKey": "1f1eb-1f1f7",
+      "flagKey": "fr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "fr",
+        "fra",
+        "france",
+        "paris",
+        "巴黎",
+        "法国",
+        "法國"
+      ]
+    },
+    {
+      "code": "GA",
+      "iso": true,
+      "zhCn": "加蓬",
+      "zhCnFull": "加蓬",
+      "zhTw": "加彭",
+      "zhTwFull": "加彭",
+      "en": "Gabon",
+      "continent": "Africa",
+      "twemojiKey": "1f1ec-1f1e6",
+      "flagKey": "ga",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ga",
+        "gabon",
+        "加彭",
+        "加蓬"
+      ]
+    },
+    {
+      "code": "GB",
+      "iso": true,
+      "zhCn": "英国",
+      "zhCnFull": "英国",
+      "zhTw": "英國",
+      "zhTwFull": "英國",
+      "en": "United Kingdom",
+      "continent": "Europe",
+      "twemojiKey": "1f1ec-1f1e7",
+      "flagKey": "gb",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "britain",
+        "gb",
+        "gbr",
+        "great britain",
+        "london",
+        "uk",
+        "united kingdom",
+        "伦敦",
+        "英",
+        "英国",
+        "英國"
+      ]
+    },
+    {
+      "code": "GB-ENG",
+      "iso": false,
+      "zhCn": "英格兰",
+      "zhCnFull": "英格兰",
+      "zhTw": "英格蘭",
+      "zhTwFull": "英格蘭",
+      "en": "England",
+      "continent": "Europe",
+      "twemojiKey": "1f3f4-e0067-e0062-e0065-e006e-e0067-e007f",
+      "flagKey": "gb-eng",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "eng",
+        "england",
+        "gb-eng",
+        "英格兰",
+        "英格蘭"
+      ]
+    },
+    {
+      "code": "GB-NIR",
+      "iso": false,
+      "zhCn": "北爱尔兰",
+      "zhCnFull": "北爱尔兰",
+      "zhTw": "北愛爾蘭",
+      "zhTwFull": "北愛爾蘭",
+      "en": "Northern Ireland",
+      "continent": "Europe",
+      "twemojiKey": null,
+      "flagKey": "gb-nir",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gb-nir",
+        "nir",
+        "northern ireland",
+        "北愛爾蘭",
+        "北爱尔兰"
+      ]
+    },
+    {
+      "code": "GB-SCT",
+      "iso": false,
+      "zhCn": "苏格兰",
+      "zhCnFull": "苏格兰",
+      "zhTw": "蘇格蘭",
+      "zhTwFull": "蘇格蘭",
+      "en": "Scotland",
+      "continent": "Europe",
+      "twemojiKey": "1f3f4-e0067-e0062-e0073-e0063-e0074-e007f",
+      "flagKey": "gb-sct",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gb-sct",
+        "scotland",
+        "sct",
+        "苏格兰",
+        "蘇格蘭"
+      ]
+    },
+    {
+      "code": "GB-WLS",
+      "iso": false,
+      "zhCn": "威尔士",
+      "zhCnFull": "威尔士",
+      "zhTw": "威爾斯",
+      "zhTwFull": "威爾斯",
+      "en": "Wales",
+      "continent": "Europe",
+      "twemojiKey": "1f3f4-e0067-e0062-e0077-e006c-e0073-e007f",
+      "flagKey": "gb-wls",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gb-wls",
+        "wales",
+        "wls",
+        "威尔士",
+        "威爾斯"
+      ]
+    },
+    {
+      "code": "GD",
+      "iso": true,
+      "zhCn": "格林纳达",
+      "zhCnFull": "格林纳达",
+      "zhTw": "格瑞那達",
+      "zhTwFull": "格瑞那達",
+      "en": "Grenada",
+      "continent": "North America",
+      "twemojiKey": "1f1ec-1f1e9",
+      "flagKey": "gd",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gd",
+        "grenada",
+        "格林纳达",
+        "格瑞那達"
+      ]
+    },
+    {
+      "code": "GE",
+      "iso": true,
+      "zhCn": "格鲁吉亚",
+      "zhCnFull": "格鲁吉亚",
+      "zhTw": "喬治亞",
+      "zhTwFull": "喬治亞",
+      "en": "Georgia",
+      "continent": "Asia",
+      "twemojiKey": "1f1ec-1f1ea",
+      "flagKey": "ge",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ge",
+        "georgia",
+        "喬治亞",
+        "格鲁吉亚"
+      ]
+    },
+    {
+      "code": "GF",
+      "iso": true,
+      "zhCn": "法属圭亚那",
+      "zhCnFull": "法属圭亚那",
+      "zhTw": "法屬圭亞那",
+      "zhTwFull": "法屬圭亞那",
+      "en": "French Guiana",
+      "continent": "South America",
+      "twemojiKey": "1f1ec-1f1eb",
+      "flagKey": "gf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "french guiana",
+        "gf",
+        "法属圭亚那",
+        "法屬圭亞那"
+      ]
+    },
+    {
+      "code": "GG",
+      "iso": true,
+      "zhCn": "根西岛",
+      "zhCnFull": "根西岛",
+      "zhTw": "根息",
+      "zhTwFull": "根息",
+      "en": "Guernsey",
+      "continent": "Europe",
+      "twemojiKey": "1f1ec-1f1ec",
+      "flagKey": "gg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gg",
+        "guernsey",
+        "根息",
+        "根西岛"
+      ]
+    },
+    {
+      "code": "GH",
+      "iso": true,
+      "zhCn": "加纳",
+      "zhCnFull": "加纳",
+      "zhTw": "迦納",
+      "zhTwFull": "迦納",
+      "en": "Ghana",
+      "continent": "Africa",
+      "twemojiKey": "1f1ec-1f1ed",
+      "flagKey": "gh",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gh",
+        "ghana",
+        "加纳",
+        "迦納"
+      ]
+    },
+    {
+      "code": "GI",
+      "iso": true,
+      "zhCn": "直布罗陀",
+      "zhCnFull": "直布罗陀",
+      "zhTw": "直布羅陀",
+      "zhTwFull": "直布羅陀",
+      "en": "Gibraltar",
+      "continent": "Europe",
+      "twemojiKey": "1f1ec-1f1ee",
+      "flagKey": "gi",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gi",
+        "gibraltar",
+        "直布罗陀",
+        "直布羅陀"
+      ]
+    },
+    {
+      "code": "GL",
+      "iso": true,
+      "zhCn": "格陵兰",
+      "zhCnFull": "格陵兰",
+      "zhTw": "格陵蘭",
+      "zhTwFull": "格陵蘭",
+      "en": "Greenland",
+      "continent": "North America",
+      "twemojiKey": "1f1ec-1f1f1",
+      "flagKey": "gl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gl",
+        "greenland",
+        "格陵兰",
+        "格陵蘭"
+      ]
+    },
+    {
+      "code": "GM",
+      "iso": true,
+      "zhCn": "冈比亚",
+      "zhCnFull": "冈比亚",
+      "zhTw": "甘比亞",
+      "zhTwFull": "甘比亞",
+      "en": "Gambia",
+      "continent": "Africa",
+      "twemojiKey": "1f1ec-1f1f2",
+      "flagKey": "gm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gambia",
+        "gm",
+        "冈比亚",
+        "甘比亞"
+      ]
+    },
+    {
+      "code": "GN",
+      "iso": true,
+      "zhCn": "几内亚",
+      "zhCnFull": "几内亚",
+      "zhTw": "幾內亞",
+      "zhTwFull": "幾內亞",
+      "en": "Guinea",
+      "continent": "Africa",
+      "twemojiKey": "1f1ec-1f1f3",
+      "flagKey": "gn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gn",
+        "guinea",
+        "几内亚",
+        "幾內亞"
+      ]
+    },
+    {
+      "code": "GP",
+      "iso": true,
+      "zhCn": "瓜德罗普",
+      "zhCnFull": "瓜德罗普",
+      "zhTw": "瓜地洛普",
+      "zhTwFull": "瓜地洛普",
+      "en": "Guadeloupe",
+      "continent": "North America",
+      "twemojiKey": "1f1ec-1f1f5",
+      "flagKey": "gp",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gp",
+        "guadeloupe",
+        "瓜地洛普",
+        "瓜德罗普"
+      ]
+    },
+    {
+      "code": "GQ",
+      "iso": true,
+      "zhCn": "赤道几内亚",
+      "zhCnFull": "赤道几内亚",
+      "zhTw": "赤道幾內亞",
+      "zhTwFull": "赤道幾內亞",
+      "en": "Equatorial Guinea",
+      "continent": "Africa",
+      "twemojiKey": "1f1ec-1f1f6",
+      "flagKey": "gq",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "equatorial guinea",
+        "gq",
+        "赤道几内亚",
+        "赤道幾內亞"
+      ]
+    },
+    {
+      "code": "GR",
+      "iso": true,
+      "zhCn": "希腊",
+      "zhCnFull": "希腊",
+      "zhTw": "希臘",
+      "zhTwFull": "希臘",
+      "en": "Greece",
+      "continent": "Europe",
+      "twemojiKey": "1f1ec-1f1f7",
+      "flagKey": "gr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gr",
+        "greece",
+        "希腊",
+        "希臘"
+      ]
+    },
+    {
+      "code": "GS",
+      "iso": true,
+      "zhCn": "南乔治亚和南桑威奇群岛",
+      "zhCnFull": "南乔治亚和南桑威奇群岛",
+      "zhTw": "南喬治亞與南三明治群島",
+      "zhTwFull": "南喬治亞與南三明治群島",
+      "en": "South Georgia and the South Sandwich Islands",
+      "continent": "South America",
+      "twemojiKey": "1f1ec-1f1f8",
+      "flagKey": "gs",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gs",
+        "south georgia & south sandwich islands",
+        "south georgia and the south sandwich islands",
+        "南乔治亚和南桑威奇群岛",
+        "南喬治亞與南三明治群島"
+      ]
+    },
+    {
+      "code": "GT",
+      "iso": true,
+      "zhCn": "危地马拉",
+      "zhCnFull": "危地马拉",
+      "zhTw": "瓜地馬拉",
+      "zhTwFull": "瓜地馬拉",
+      "en": "Guatemala",
+      "continent": "North America",
+      "twemojiKey": "1f1ec-1f1f9",
+      "flagKey": "gt",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gt",
+        "guatemala",
+        "危地马拉",
+        "瓜地馬拉"
+      ]
+    },
+    {
+      "code": "GU",
+      "iso": true,
+      "zhCn": "关岛",
+      "zhCnFull": "关岛",
+      "zhTw": "關島",
+      "zhTwFull": "關島",
+      "en": "Guam",
+      "continent": "Oceania",
+      "twemojiKey": "1f1ec-1f1fa",
+      "flagKey": "gu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "gu",
+        "guam",
+        "关岛",
+        "關島"
+      ]
+    },
+    {
+      "code": "GW",
+      "iso": true,
+      "zhCn": "几内亚比绍",
+      "zhCnFull": "几内亚比绍",
+      "zhTw": "幾內亞比索",
+      "zhTwFull": "幾內亞比索",
+      "en": "Guinea-Bissau",
+      "continent": "Africa",
+      "twemojiKey": "1f1ec-1f1fc",
+      "flagKey": "gw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "guinea-bissau",
+        "gw",
+        "几内亚比绍",
+        "幾內亞比索"
+      ]
+    },
+    {
+      "code": "GY",
+      "iso": true,
+      "zhCn": "圭亚那",
+      "zhCnFull": "圭亚那",
+      "zhTw": "蓋亞那",
+      "zhTwFull": "蓋亞那",
+      "en": "Guyana",
+      "continent": "South America",
+      "twemojiKey": "1f1ec-1f1fe",
+      "flagKey": "gy",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "guyana",
+        "gy",
+        "圭亚那",
+        "蓋亞那"
+      ]
+    },
+    {
+      "code": "HK",
+      "iso": true,
+      "zhCn": "香港",
+      "zhCnFull": "中国香港特别行政区",
+      "zhTw": "香港",
+      "zhTwFull": "中國香港特別行政區",
+      "en": "Hong Kong",
+      "continent": "Asia",
+      "twemojiKey": "1f1ed-1f1f0",
+      "flagKey": "hk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "china hong kong",
+        "hk",
+        "hk node",
+        "hk sar",
+        "hkg",
+        "hong kong",
+        "hong kong sar china",
+        "hongkong",
+        "中国香港",
+        "中国香港特别行政区",
+        "中國香港特別行政區",
+        "港",
+        "香港",
+        "香港特别行政区",
+        "香港特区"
+      ]
+    },
+    {
+      "code": "HM",
+      "iso": true,
+      "zhCn": "赫德岛和麦克唐纳群岛",
+      "zhCnFull": "赫德岛和麦克唐纳群岛",
+      "zhTw": "赫德島及麥唐納群島",
+      "zhTwFull": "赫德島及麥唐納群島",
+      "en": "Heard Island and McDonald Islands",
+      "continent": "Oceania",
+      "twemojiKey": "1f1ed-1f1f2",
+      "flagKey": "hm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "heard & mcdonald islands",
+        "heard island and mcdonald islands",
+        "hm",
+        "赫德岛和麦克唐纳群岛",
+        "赫德島及麥唐納群島"
+      ]
+    },
+    {
+      "code": "HN",
+      "iso": true,
+      "zhCn": "洪都拉斯",
+      "zhCnFull": "洪都拉斯",
+      "zhTw": "宏都拉斯",
+      "zhTwFull": "宏都拉斯",
+      "en": "Honduras",
+      "continent": "North America",
+      "twemojiKey": "1f1ed-1f1f3",
+      "flagKey": "hn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "hn",
+        "honduras",
+        "宏都拉斯",
+        "洪都拉斯"
+      ]
+    },
+    {
+      "code": "HR",
+      "iso": true,
+      "zhCn": "克罗地亚",
+      "zhCnFull": "克罗地亚",
+      "zhTw": "克羅埃西亞",
+      "zhTwFull": "克羅埃西亞",
+      "en": "Croatia",
+      "continent": "Europe",
+      "twemojiKey": "1f1ed-1f1f7",
+      "flagKey": "hr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "croatia",
+        "hr",
+        "克罗地亚",
+        "克羅埃西亞"
+      ]
+    },
+    {
+      "code": "HT",
+      "iso": true,
+      "zhCn": "海地",
+      "zhCnFull": "海地",
+      "zhTw": "海地",
+      "zhTwFull": "海地",
+      "en": "Haiti",
+      "continent": "North America",
+      "twemojiKey": "1f1ed-1f1f9",
+      "flagKey": "ht",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "haiti",
+        "ht",
+        "海地"
+      ]
+    },
+    {
+      "code": "HU",
+      "iso": true,
+      "zhCn": "匈牙利",
+      "zhCnFull": "匈牙利",
+      "zhTw": "匈牙利",
+      "zhTwFull": "匈牙利",
+      "en": "Hungary",
+      "continent": "Europe",
+      "twemojiKey": "1f1ed-1f1fa",
+      "flagKey": "hu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "hu",
+        "hungary",
+        "匈牙利"
+      ]
+    },
+    {
+      "code": "IC",
+      "iso": false,
+      "zhCn": "加纳利群岛",
+      "zhCnFull": "加纳利群岛",
+      "zhTw": "加那利群島",
+      "zhTwFull": "加那利群島",
+      "en": "Canary Islands",
+      "continent": "Africa",
+      "twemojiKey": "1f1ee-1f1e8",
+      "flagKey": "ic",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "canary islands",
+        "ic",
+        "加纳利群岛",
+        "加那利群島"
+      ]
+    },
+    {
+      "code": "ID",
+      "iso": true,
+      "zhCn": "印度尼西亚",
+      "zhCnFull": "印度尼西亚",
+      "zhTw": "印尼",
+      "zhTwFull": "印尼",
+      "en": "Indonesia",
+      "continent": "Asia",
+      "twemojiKey": "1f1ee-1f1e9",
+      "flagKey": "id",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "id",
+        "idn",
+        "indonesia",
+        "jakarta",
+        "印尼",
+        "印度尼西亚"
+      ]
+    },
+    {
+      "code": "IE",
+      "iso": true,
+      "zhCn": "爱尔兰",
+      "zhCnFull": "爱尔兰",
+      "zhTw": "愛爾蘭",
+      "zhTwFull": "愛爾蘭",
+      "en": "Ireland",
+      "continent": "Europe",
+      "twemojiKey": "1f1ee-1f1ea",
+      "flagKey": "ie",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "dublin",
+        "ie",
+        "ireland",
+        "irl",
+        "愛爾蘭",
+        "爱尔兰"
+      ]
+    },
+    {
+      "code": "IL",
+      "iso": true,
+      "zhCn": "以色列",
+      "zhCnFull": "以色列",
+      "zhTw": "以色列",
+      "zhTwFull": "以色列",
+      "en": "Israel",
+      "continent": "Asia",
+      "twemojiKey": "1f1ee-1f1f1",
+      "flagKey": "il",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "il",
+        "isr",
+        "israel",
+        "以色列"
+      ]
+    },
+    {
+      "code": "IM",
+      "iso": true,
+      "zhCn": "马恩岛",
+      "zhCnFull": "马恩岛",
+      "zhTw": "曼島",
+      "zhTwFull": "曼島",
+      "en": "Isle of Man",
+      "continent": "Europe",
+      "twemojiKey": "1f1ee-1f1f2",
+      "flagKey": "im",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "im",
+        "isle of man",
+        "曼島",
+        "马恩岛"
+      ]
+    },
+    {
+      "code": "IN",
+      "iso": true,
+      "zhCn": "印度",
+      "zhCnFull": "印度",
+      "zhTw": "印度",
+      "zhTwFull": "印度",
+      "en": "India",
+      "continent": "Asia",
+      "twemojiKey": "1f1ee-1f1f3",
+      "flagKey": "in",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "in",
+        "ind",
+        "india",
+        "mumbai",
+        "印度"
+      ]
+    },
+    {
+      "code": "IO",
+      "iso": true,
+      "zhCn": "英属印度洋领地",
+      "zhCnFull": "英属印度洋领地",
+      "zhTw": "英屬印度洋領地",
+      "zhTwFull": "英屬印度洋領地",
+      "en": "British Indian Ocean Territory",
+      "continent": "Africa",
+      "twemojiKey": "1f1ee-1f1f4",
+      "flagKey": "io",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "british indian ocean territory",
+        "io",
+        "英属印度洋领地",
+        "英屬印度洋領地"
+      ]
+    },
+    {
+      "code": "IQ",
+      "iso": true,
+      "zhCn": "伊拉克",
+      "zhCnFull": "伊拉克",
+      "zhTw": "伊拉克",
+      "zhTwFull": "伊拉克",
+      "en": "Iraq",
+      "continent": "Asia",
+      "twemojiKey": "1f1ee-1f1f6",
+      "flagKey": "iq",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "iq",
+        "iraq",
+        "伊拉克"
+      ]
+    },
+    {
+      "code": "IQ-KR",
+      "iso": false,
+      "zhCn": "伊拉克库尔德斯坦",
+      "zhCnFull": "伊拉克库尔德斯坦",
+      "zhTw": "伊拉克庫德斯坦",
+      "zhTwFull": "伊拉克庫德斯坦",
+      "en": "Kurdistan Region",
+      "continent": "Asia",
+      "twemojiKey": null,
+      "flagKey": "iq-kr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "iq-kr",
+        "kurdistan",
+        "kurdistan region",
+        "伊拉克库尔德斯坦",
+        "伊拉克庫德斯坦"
+      ]
+    },
+    {
+      "code": "IR",
+      "iso": true,
+      "zhCn": "伊朗",
+      "zhCnFull": "伊朗",
+      "zhTw": "伊朗",
+      "zhTwFull": "伊朗",
+      "en": "Iran",
+      "continent": "Asia",
+      "twemojiKey": "1f1ee-1f1f7",
+      "flagKey": "ir",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ir",
+        "iran",
+        "伊朗"
+      ]
+    },
+    {
+      "code": "IS",
+      "iso": true,
+      "zhCn": "冰岛",
+      "zhCnFull": "冰岛",
+      "zhTw": "冰島",
+      "zhTwFull": "冰島",
+      "en": "Iceland",
+      "continent": "Europe",
+      "twemojiKey": "1f1ee-1f1f8",
+      "flagKey": "is",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "iceland",
+        "is",
+        "冰岛",
+        "冰島"
+      ]
+    },
+    {
+      "code": "IT",
+      "iso": true,
+      "zhCn": "意大利",
+      "zhCnFull": "意大利",
+      "zhTw": "義大利",
+      "zhTwFull": "義大利",
+      "en": "Italy",
+      "continent": "Europe",
+      "twemojiKey": "1f1ee-1f1f9",
+      "flagKey": "it",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "it",
+        "ita",
+        "italy",
+        "milan",
+        "rome",
+        "意大利",
+        "義大利"
+      ]
+    },
+    {
+      "code": "JE",
+      "iso": true,
+      "zhCn": "泽西岛",
+      "zhCnFull": "泽西岛",
+      "zhTw": "澤西島",
+      "zhTwFull": "澤西島",
+      "en": "Jersey",
+      "continent": "Europe",
+      "twemojiKey": "1f1ef-1f1ea",
+      "flagKey": "je",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "je",
+        "jersey",
+        "泽西岛",
+        "澤西島"
+      ]
+    },
+    {
+      "code": "JM",
+      "iso": true,
+      "zhCn": "牙买加",
+      "zhCnFull": "牙买加",
+      "zhTw": "牙買加",
+      "zhTwFull": "牙買加",
+      "en": "Jamaica",
+      "continent": "North America",
+      "twemojiKey": "1f1ef-1f1f2",
+      "flagKey": "jm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "jamaica",
+        "jm",
+        "牙买加",
+        "牙買加"
+      ]
+    },
+    {
+      "code": "JO",
+      "iso": true,
+      "zhCn": "约旦",
+      "zhCnFull": "约旦",
+      "zhTw": "約旦",
+      "zhTwFull": "約旦",
+      "en": "Jordan",
+      "continent": "Asia",
+      "twemojiKey": "1f1ef-1f1f4",
+      "flagKey": "jo",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "jo",
+        "jordan",
+        "約旦",
+        "约旦"
+      ]
+    },
+    {
+      "code": "JP",
+      "iso": true,
+      "zhCn": "日本",
+      "zhCnFull": "日本",
+      "zhTw": "日本",
+      "zhTwFull": "日本",
+      "en": "Japan",
+      "continent": "Asia",
+      "twemojiKey": "1f1ef-1f1f5",
+      "flagKey": "jp",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "japan",
+        "jp",
+        "jpn",
+        "nippon",
+        "osaka",
+        "tokyo",
+        "东京",
+        "大阪",
+        "日",
+        "日本"
+      ]
+    },
+    {
+      "code": "KE",
+      "iso": true,
+      "zhCn": "肯尼亚",
+      "zhCnFull": "肯尼亚",
+      "zhTw": "肯亞",
+      "zhTwFull": "肯亞",
+      "en": "Kenya",
+      "continent": "Africa",
+      "twemojiKey": "1f1f0-1f1ea",
+      "flagKey": "ke",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ke",
+        "kenya",
+        "肯亞",
+        "肯尼亚"
+      ]
+    },
+    {
+      "code": "KG",
+      "iso": true,
+      "zhCn": "吉尔吉斯斯坦",
+      "zhCnFull": "吉尔吉斯斯坦",
+      "zhTw": "吉爾吉斯",
+      "zhTwFull": "吉爾吉斯",
+      "en": "Kyrgyzstan",
+      "continent": "Asia",
+      "twemojiKey": "1f1f0-1f1ec",
+      "flagKey": "kg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "kg",
+        "kyrgyzstan",
+        "吉尔吉斯斯坦",
+        "吉爾吉斯"
+      ]
+    },
+    {
+      "code": "KH",
+      "iso": true,
+      "zhCn": "柬埔寨",
+      "zhCnFull": "柬埔寨",
+      "zhTw": "柬埔寨",
+      "zhTwFull": "柬埔寨",
+      "en": "Cambodia",
+      "continent": "Asia",
+      "twemojiKey": "1f1f0-1f1ed",
+      "flagKey": "kh",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cambodia",
+        "kh",
+        "柬埔寨"
+      ]
+    },
+    {
+      "code": "KI",
+      "iso": true,
+      "zhCn": "基里巴斯",
+      "zhCnFull": "基里巴斯",
+      "zhTw": "吉里巴斯",
+      "zhTwFull": "吉里巴斯",
+      "en": "Kiribati",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f0-1f1ee",
+      "flagKey": "ki",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ki",
+        "kiribati",
+        "吉里巴斯",
+        "基里巴斯"
+      ]
+    },
+    {
+      "code": "KM",
+      "iso": true,
+      "zhCn": "科摩罗",
+      "zhCnFull": "科摩罗",
+      "zhTw": "葛摩",
+      "zhTwFull": "葛摩",
+      "en": "Comoros",
+      "continent": "Africa",
+      "twemojiKey": "1f1f0-1f1f2",
+      "flagKey": "km",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "comoros",
+        "km",
+        "科摩罗",
+        "葛摩"
+      ]
+    },
+    {
+      "code": "KN",
+      "iso": true,
+      "zhCn": "圣基茨和尼维斯",
+      "zhCnFull": "圣基茨和尼维斯",
+      "zhTw": "聖克里斯多福及尼維斯",
+      "zhTwFull": "聖克里斯多福及尼維斯",
+      "en": "Saint Kitts and Nevis",
+      "continent": "North America",
+      "twemojiKey": "1f1f0-1f1f3",
+      "flagKey": "kn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "kn",
+        "saint kitts and nevis",
+        "st. kitts & nevis",
+        "圣基茨和尼维斯",
+        "聖克里斯多福及尼維斯"
+      ]
+    },
+    {
+      "code": "KP",
+      "iso": true,
+      "zhCn": "朝鲜",
+      "zhCnFull": "朝鲜",
+      "zhTw": "北韓",
+      "zhTwFull": "北韓",
+      "en": "North Korea",
+      "continent": "Asia",
+      "twemojiKey": "1f1f0-1f1f5",
+      "flagKey": "kp",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "kp",
+        "north korea",
+        "北韓",
+        "朝鲜"
+      ]
+    },
+    {
+      "code": "KR",
+      "iso": true,
+      "zhCn": "韩国",
+      "zhCnFull": "韩国",
+      "zhTw": "南韓",
+      "zhTwFull": "南韓",
+      "en": "South Korea",
+      "continent": "Asia",
+      "twemojiKey": "1f1f0-1f1f7",
+      "flagKey": "kr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "kor",
+        "korea",
+        "kr",
+        "rok",
+        "seoul",
+        "south korea",
+        "南韓",
+        "南韩",
+        "韩",
+        "韩国",
+        "首尔"
+      ]
+    },
+    {
+      "code": "KW",
+      "iso": true,
+      "zhCn": "科威特",
+      "zhCnFull": "科威特",
+      "zhTw": "科威特",
+      "zhTwFull": "科威特",
+      "en": "Kuwait",
+      "continent": "Asia",
+      "twemojiKey": "1f1f0-1f1fc",
+      "flagKey": "kw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "kuwait",
+        "kw",
+        "科威特"
+      ]
+    },
+    {
+      "code": "KY",
+      "iso": true,
+      "zhCn": "开曼群岛",
+      "zhCnFull": "开曼群岛",
+      "zhTw": "開曼群島",
+      "zhTwFull": "開曼群島",
+      "en": "Cayman Islands",
+      "continent": "North America",
+      "twemojiKey": "1f1f0-1f1fe",
+      "flagKey": "ky",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "cayman islands",
+        "ky",
+        "开曼群岛",
+        "開曼群島"
+      ]
+    },
+    {
+      "code": "KZ",
+      "iso": true,
+      "zhCn": "哈萨克斯坦",
+      "zhCnFull": "哈萨克斯坦",
+      "zhTw": "哈薩克",
+      "zhTwFull": "哈薩克",
+      "en": "Kazakhstan",
+      "continent": "Asia",
+      "twemojiKey": "1f1f0-1f1ff",
+      "flagKey": "kz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "kazakhstan",
+        "kz",
+        "哈萨克斯坦",
+        "哈薩克"
+      ]
+    },
+    {
+      "code": "LA",
+      "iso": true,
+      "zhCn": "老挝",
+      "zhCnFull": "老挝",
+      "zhTw": "寮國",
+      "zhTwFull": "寮國",
+      "en": "Laos",
+      "continent": "Asia",
+      "twemojiKey": "1f1f1-1f1e6",
+      "flagKey": "la",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "la",
+        "laos",
+        "寮國",
+        "老挝"
+      ]
+    },
+    {
+      "code": "LB",
+      "iso": true,
+      "zhCn": "黎巴嫩",
+      "zhCnFull": "黎巴嫩",
+      "zhTw": "黎巴嫩",
+      "zhTwFull": "黎巴嫩",
+      "en": "Lebanon",
+      "continent": "Asia",
+      "twemojiKey": "1f1f1-1f1e7",
+      "flagKey": "lb",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "lb",
+        "lebanon",
+        "黎巴嫩"
+      ]
+    },
+    {
+      "code": "LC",
+      "iso": true,
+      "zhCn": "圣卢西亚",
+      "zhCnFull": "圣卢西亚",
+      "zhTw": "聖露西亞",
+      "zhTwFull": "聖露西亞",
+      "en": "Saint Lucia",
+      "continent": "North America",
+      "twemojiKey": "1f1f1-1f1e8",
+      "flagKey": "lc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "lc",
+        "saint lucia",
+        "st. lucia",
+        "圣卢西亚",
+        "聖露西亞"
+      ]
+    },
+    {
+      "code": "LI",
+      "iso": true,
+      "zhCn": "列支敦士登",
+      "zhCnFull": "列支敦士登",
+      "zhTw": "列支敦斯登",
+      "zhTwFull": "列支敦斯登",
+      "en": "Liechtenstein",
+      "continent": "Europe",
+      "twemojiKey": "1f1f1-1f1ee",
+      "flagKey": "li",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "li",
+        "liechtenstein",
+        "列支敦士登",
+        "列支敦斯登"
+      ]
+    },
+    {
+      "code": "LK",
+      "iso": true,
+      "zhCn": "斯里兰卡",
+      "zhCnFull": "斯里兰卡",
+      "zhTw": "斯里蘭卡",
+      "zhTwFull": "斯里蘭卡",
+      "en": "Sri Lanka",
+      "continent": "Asia",
+      "twemojiKey": "1f1f1-1f1f0",
+      "flagKey": "lk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "lk",
+        "sri lanka",
+        "斯里兰卡",
+        "斯里蘭卡"
+      ]
+    },
+    {
+      "code": "LR",
+      "iso": true,
+      "zhCn": "利比里亚",
+      "zhCnFull": "利比里亚",
+      "zhTw": "賴比瑞亞",
+      "zhTwFull": "賴比瑞亞",
+      "en": "Liberia",
+      "continent": "Africa",
+      "twemojiKey": "1f1f1-1f1f7",
+      "flagKey": "lr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "liberia",
+        "lr",
+        "利比里亚",
+        "賴比瑞亞"
+      ]
+    },
+    {
+      "code": "LS",
+      "iso": true,
+      "zhCn": "莱索托",
+      "zhCnFull": "莱索托",
+      "zhTw": "賴索托",
+      "zhTwFull": "賴索托",
+      "en": "Lesotho",
+      "continent": "Africa",
+      "twemojiKey": "1f1f1-1f1f8",
+      "flagKey": "ls",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "lesotho",
+        "ls",
+        "莱索托",
+        "賴索托"
+      ]
+    },
+    {
+      "code": "LT",
+      "iso": true,
+      "zhCn": "立陶宛",
+      "zhCnFull": "立陶宛",
+      "zhTw": "立陶宛",
+      "zhTwFull": "立陶宛",
+      "en": "Lithuania",
+      "continent": "Europe",
+      "twemojiKey": "1f1f1-1f1f9",
+      "flagKey": "lt",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "lithuania",
+        "lt",
+        "立陶宛"
+      ]
+    },
+    {
+      "code": "LU",
+      "iso": true,
+      "zhCn": "卢森堡",
+      "zhCnFull": "卢森堡",
+      "zhTw": "盧森堡",
+      "zhTwFull": "盧森堡",
+      "en": "Luxembourg",
+      "continent": "Europe",
+      "twemojiKey": "1f1f1-1f1fa",
+      "flagKey": "lu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "lu",
+        "luxembourg",
+        "卢森堡",
+        "盧森堡"
+      ]
+    },
+    {
+      "code": "LV",
+      "iso": true,
+      "zhCn": "拉脱维亚",
+      "zhCnFull": "拉脱维亚",
+      "zhTw": "拉脫維亞",
+      "zhTwFull": "拉脫維亞",
+      "en": "Latvia",
+      "continent": "Europe",
+      "twemojiKey": "1f1f1-1f1fb",
+      "flagKey": "lv",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "latvia",
+        "lv",
+        "拉脫維亞",
+        "拉脱维亚"
+      ]
+    },
+    {
+      "code": "LY",
+      "iso": true,
+      "zhCn": "利比亚",
+      "zhCnFull": "利比亚",
+      "zhTw": "利比亞",
+      "zhTwFull": "利比亞",
+      "en": "Libya",
+      "continent": "Africa",
+      "twemojiKey": "1f1f1-1f1fe",
+      "flagKey": "ly",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "libya",
+        "ly",
+        "利比亚",
+        "利比亞"
+      ]
+    },
+    {
+      "code": "MA",
+      "iso": true,
+      "zhCn": "摩洛哥",
+      "zhCnFull": "摩洛哥",
+      "zhTw": "摩洛哥",
+      "zhTwFull": "摩洛哥",
+      "en": "Morocco",
+      "continent": "Africa",
+      "twemojiKey": "1f1f2-1f1e6",
+      "flagKey": "ma",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ma",
+        "morocco",
+        "摩洛哥"
+      ]
+    },
+    {
+      "code": "MC",
+      "iso": true,
+      "zhCn": "摩纳哥",
+      "zhCnFull": "摩纳哥",
+      "zhTw": "摩納哥",
+      "zhTwFull": "摩納哥",
+      "en": "Monaco",
+      "continent": "Europe",
+      "twemojiKey": "1f1f2-1f1e8",
+      "flagKey": "mc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mc",
+        "monaco",
+        "摩納哥",
+        "摩纳哥"
+      ]
+    },
+    {
+      "code": "MD",
+      "iso": true,
+      "zhCn": "摩尔多瓦",
+      "zhCnFull": "摩尔多瓦",
+      "zhTw": "摩爾多瓦",
+      "zhTwFull": "摩爾多瓦",
+      "en": "Moldova",
+      "continent": "Europe",
+      "twemojiKey": "1f1f2-1f1e9",
+      "flagKey": "md",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "md",
+        "moldova",
+        "摩尔多瓦",
+        "摩爾多瓦"
+      ]
+    },
+    {
+      "code": "ME",
+      "iso": true,
+      "zhCn": "黑山",
+      "zhCnFull": "黑山",
+      "zhTw": "蒙特內哥羅",
+      "zhTwFull": "蒙特內哥羅",
+      "en": "Montenegro",
+      "continent": "Europe",
+      "twemojiKey": "1f1f2-1f1ea",
+      "flagKey": "me",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "me",
+        "montenegro",
+        "蒙特內哥羅",
+        "黑山"
+      ]
+    },
+    {
+      "code": "MF",
+      "iso": true,
+      "zhCn": "法属圣马丁",
+      "zhCnFull": "法属圣马丁",
+      "zhTw": "法屬聖馬丁",
+      "zhTwFull": "法屬聖馬丁",
+      "en": "Saint Martin",
+      "continent": "North America",
+      "twemojiKey": "1f1f2-1f1eb",
+      "flagKey": "mf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mf",
+        "saint martin",
+        "st. martin",
+        "法属圣马丁",
+        "法屬聖馬丁"
+      ]
+    },
+    {
+      "code": "MG",
+      "iso": true,
+      "zhCn": "马达加斯加",
+      "zhCnFull": "马达加斯加",
+      "zhTw": "馬達加斯加",
+      "zhTwFull": "馬達加斯加",
+      "en": "Madagascar",
+      "continent": "Africa",
+      "twemojiKey": "1f1f2-1f1ec",
+      "flagKey": "mg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "madagascar",
+        "mg",
+        "馬達加斯加",
+        "马达加斯加"
+      ]
+    },
+    {
+      "code": "MH",
+      "iso": true,
+      "zhCn": "马绍尔群岛",
+      "zhCnFull": "马绍尔群岛",
+      "zhTw": "馬紹爾群島",
+      "zhTwFull": "馬紹爾群島",
+      "en": "Marshall Islands",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f2-1f1ed",
+      "flagKey": "mh",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "marshall islands",
+        "mh",
+        "馬紹爾群島",
+        "马绍尔群岛"
+      ]
+    },
+    {
+      "code": "MK",
+      "iso": true,
+      "zhCn": "北马其顿",
+      "zhCnFull": "北马其顿",
+      "zhTw": "北馬其頓",
+      "zhTwFull": "北馬其頓",
+      "en": "North Macedonia",
+      "continent": "Europe",
+      "twemojiKey": "1f1f2-1f1f0",
+      "flagKey": "mk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mk",
+        "north macedonia",
+        "北馬其頓",
+        "北马其顿"
+      ]
+    },
+    {
+      "code": "ML",
+      "iso": true,
+      "zhCn": "马里",
+      "zhCnFull": "马里",
+      "zhTw": "馬利",
+      "zhTwFull": "馬利",
+      "en": "Mali",
+      "continent": "Africa",
+      "twemojiKey": "1f1f2-1f1f1",
+      "flagKey": "ml",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mali",
+        "ml",
+        "馬利",
+        "马里"
+      ]
+    },
+    {
+      "code": "MM",
+      "iso": true,
+      "zhCn": "缅甸",
+      "zhCnFull": "缅甸",
+      "zhTw": "緬甸",
+      "zhTwFull": "緬甸",
+      "en": "Myanmar",
+      "continent": "Asia",
+      "twemojiKey": "1f1f2-1f1f2",
+      "flagKey": "mm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mm",
+        "myanmar",
+        "myanmar (burma)",
+        "緬甸",
+        "缅甸"
+      ]
+    },
+    {
+      "code": "MN",
+      "iso": true,
+      "zhCn": "蒙古",
+      "zhCnFull": "蒙古",
+      "zhTw": "蒙古",
+      "zhTwFull": "蒙古",
+      "en": "Mongolia",
+      "continent": "Asia",
+      "twemojiKey": "1f1f2-1f1f3",
+      "flagKey": "mn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mn",
+        "mongolia",
+        "蒙古"
+      ]
+    },
+    {
+      "code": "MO",
+      "iso": true,
+      "zhCn": "澳门",
+      "zhCnFull": "中国澳门特别行政区",
+      "zhTw": "澳門",
+      "zhTwFull": "中國澳門特別行政區",
+      "en": "Macau",
+      "continent": "Asia",
+      "twemojiKey": "1f1f2-1f1f4",
+      "flagKey": "mo",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "china macao",
+        "mac",
+        "macao",
+        "macao sar china",
+        "macau",
+        "mo",
+        "mo sar",
+        "中国澳门",
+        "中国澳门特别行政区",
+        "中國澳門特別行政區",
+        "澳",
+        "澳門",
+        "澳門特別行政區",
+        "澳门",
+        "澳门特别行政区"
+      ]
+    },
+    {
+      "code": "MP",
+      "iso": true,
+      "zhCn": "北马里亚纳群岛",
+      "zhCnFull": "北马里亚纳群岛",
+      "zhTw": "北馬利安納群島",
+      "zhTwFull": "北馬利安納群島",
+      "en": "Northern Mariana Islands",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f2-1f1f5",
+      "flagKey": "mp",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mp",
+        "northern mariana islands",
+        "北馬利安納群島",
+        "北马里亚纳群岛"
+      ]
+    },
+    {
+      "code": "MQ",
+      "iso": true,
+      "zhCn": "马提尼克",
+      "zhCnFull": "马提尼克",
+      "zhTw": "馬丁尼克",
+      "zhTwFull": "馬丁尼克",
+      "en": "Martinique",
+      "continent": "North America",
+      "twemojiKey": "1f1f2-1f1f6",
+      "flagKey": "mq",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "martinique",
+        "mq",
+        "馬丁尼克",
+        "马提尼克"
+      ]
+    },
+    {
+      "code": "MR",
+      "iso": true,
+      "zhCn": "毛里塔尼亚",
+      "zhCnFull": "毛里塔尼亚",
+      "zhTw": "茅利塔尼亞",
+      "zhTwFull": "茅利塔尼亞",
+      "en": "Mauritania",
+      "continent": "Africa",
+      "twemojiKey": "1f1f2-1f1f7",
+      "flagKey": "mr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mauritania",
+        "mr",
+        "毛里塔尼亚",
+        "茅利塔尼亞"
+      ]
+    },
+    {
+      "code": "MS",
+      "iso": true,
+      "zhCn": "蒙特塞拉特",
+      "zhCnFull": "蒙特塞拉特",
+      "zhTw": "蒙哲臘",
+      "zhTwFull": "蒙哲臘",
+      "en": "Montserrat",
+      "continent": "North America",
+      "twemojiKey": "1f1f2-1f1f8",
+      "flagKey": "ms",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "montserrat",
+        "ms",
+        "蒙哲臘",
+        "蒙特塞拉特"
+      ]
+    },
+    {
+      "code": "MT",
+      "iso": true,
+      "zhCn": "马耳他",
+      "zhCnFull": "马耳他",
+      "zhTw": "馬爾他",
+      "zhTwFull": "馬爾他",
+      "en": "Malta",
+      "continent": "Europe",
+      "twemojiKey": "1f1f2-1f1f9",
+      "flagKey": "mt",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "malta",
+        "mt",
+        "馬爾他",
+        "马耳他"
+      ]
+    },
+    {
+      "code": "MU",
+      "iso": true,
+      "zhCn": "毛里求斯",
+      "zhCnFull": "毛里求斯",
+      "zhTw": "模里西斯",
+      "zhTwFull": "模里西斯",
+      "en": "Mauritius",
+      "continent": "Africa",
+      "twemojiKey": "1f1f2-1f1fa",
+      "flagKey": "mu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mauritius",
+        "mu",
+        "模里西斯",
+        "毛里求斯"
+      ]
+    },
+    {
+      "code": "MV",
+      "iso": true,
+      "zhCn": "马尔代夫",
+      "zhCnFull": "马尔代夫",
+      "zhTw": "馬爾地夫",
+      "zhTwFull": "馬爾地夫",
+      "en": "Maldives",
+      "continent": "Asia",
+      "twemojiKey": "1f1f2-1f1fb",
+      "flagKey": "mv",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "maldives",
+        "mv",
+        "馬爾地夫",
+        "马尔代夫"
+      ]
+    },
+    {
+      "code": "MW",
+      "iso": true,
+      "zhCn": "马拉维",
+      "zhCnFull": "马拉维",
+      "zhTw": "馬拉威",
+      "zhTwFull": "馬拉威",
+      "en": "Malawi",
+      "continent": "Africa",
+      "twemojiKey": "1f1f2-1f1fc",
+      "flagKey": "mw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "malawi",
+        "mw",
+        "馬拉威",
+        "马拉维"
+      ]
+    },
+    {
+      "code": "MX",
+      "iso": true,
+      "zhCn": "墨西哥",
+      "zhCnFull": "墨西哥",
+      "zhTw": "墨西哥",
+      "zhTwFull": "墨西哥",
+      "en": "Mexico",
+      "continent": "North America",
+      "twemojiKey": "1f1f2-1f1fd",
+      "flagKey": "mx",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mex",
+        "mexico",
+        "mx",
+        "墨西哥"
+      ]
+    },
+    {
+      "code": "MY",
+      "iso": true,
+      "zhCn": "马来西亚",
+      "zhCnFull": "马来西亚",
+      "zhTw": "馬來西亞",
+      "zhTwFull": "馬來西亞",
+      "en": "Malaysia",
+      "continent": "Asia",
+      "twemojiKey": "1f1f2-1f1fe",
+      "flagKey": "my",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "malaysia",
+        "my",
+        "mys",
+        "大马",
+        "馬來西亞",
+        "马来西亚"
+      ]
+    },
+    {
+      "code": "MZ",
+      "iso": true,
+      "zhCn": "莫桑比克",
+      "zhCnFull": "莫桑比克",
+      "zhTw": "莫三比克",
+      "zhTwFull": "莫三比克",
+      "en": "Mozambique",
+      "continent": "Africa",
+      "twemojiKey": "1f1f2-1f1ff",
+      "flagKey": "mz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mozambique",
+        "mz",
+        "莫三比克",
+        "莫桑比克"
+      ]
+    },
+    {
+      "code": "NA",
+      "iso": true,
+      "zhCn": "纳米比亚",
+      "zhCnFull": "纳米比亚",
+      "zhTw": "納米比亞",
+      "zhTwFull": "納米比亞",
+      "en": "Namibia",
+      "continent": "Africa",
+      "twemojiKey": "1f1f3-1f1e6",
+      "flagKey": "na",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "na",
+        "namibia",
+        "納米比亞",
+        "纳米比亚"
+      ]
+    },
+    {
+      "code": "NATO",
+      "iso": false,
+      "zhCn": "北约",
+      "zhCnFull": "北约",
+      "zhTw": "北約",
+      "zhTwFull": "北約",
+      "en": "NATO",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "nato",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "nato",
+        "north atlantic treaty organization",
+        "北大西洋公约组织",
+        "北約",
+        "北约"
+      ]
+    },
+    {
+      "code": "NC",
+      "iso": true,
+      "zhCn": "新喀里多尼亚",
+      "zhCnFull": "新喀里多尼亚",
+      "zhTw": "新喀里多尼亞",
+      "zhTwFull": "新喀里多尼亞",
+      "en": "New Caledonia",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f3-1f1e8",
+      "flagKey": "nc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "nc",
+        "new caledonia",
+        "新喀里多尼亚",
+        "新喀里多尼亞"
+      ]
+    },
+    {
+      "code": "NE",
+      "iso": true,
+      "zhCn": "尼日尔",
+      "zhCnFull": "尼日尔",
+      "zhTw": "尼日",
+      "zhTwFull": "尼日",
+      "en": "Niger",
+      "continent": "Africa",
+      "twemojiKey": "1f1f3-1f1ea",
+      "flagKey": "ne",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ne",
+        "niger",
+        "尼日",
+        "尼日尔"
+      ]
+    },
+    {
+      "code": "NF",
+      "iso": true,
+      "zhCn": "诺福克岛",
+      "zhCnFull": "诺福克岛",
+      "zhTw": "諾福克島",
+      "zhTwFull": "諾福克島",
+      "en": "Norfolk Island",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f3-1f1eb",
+      "flagKey": "nf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "nf",
+        "norfolk island",
+        "諾福克島",
+        "诺福克岛"
+      ]
+    },
+    {
+      "code": "NG",
+      "iso": true,
+      "zhCn": "尼日利亚",
+      "zhCnFull": "尼日利亚",
+      "zhTw": "奈及利亞",
+      "zhTwFull": "奈及利亞",
+      "en": "Nigeria",
+      "continent": "Africa",
+      "twemojiKey": "1f1f3-1f1ec",
+      "flagKey": "ng",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ng",
+        "nigeria",
+        "奈及利亞",
+        "尼日利亚"
+      ]
+    },
+    {
+      "code": "NI",
+      "iso": true,
+      "zhCn": "尼加拉瓜",
+      "zhCnFull": "尼加拉瓜",
+      "zhTw": "尼加拉瓜",
+      "zhTwFull": "尼加拉瓜",
+      "en": "Nicaragua",
+      "continent": "North America",
+      "twemojiKey": "1f1f3-1f1ee",
+      "flagKey": "ni",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ni",
+        "nicaragua",
+        "尼加拉瓜"
+      ]
+    },
+    {
+      "code": "NL",
+      "iso": true,
+      "zhCn": "荷兰",
+      "zhCnFull": "荷兰",
+      "zhTw": "荷蘭",
+      "zhTwFull": "荷蘭",
+      "en": "Netherlands",
+      "continent": "Europe",
+      "twemojiKey": "1f1f3-1f1f1",
+      "flagKey": "nl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "amsterdam",
+        "holland",
+        "netherlands",
+        "nl",
+        "nld",
+        "荷兰",
+        "荷蘭",
+        "阿姆斯特丹"
+      ]
+    },
+    {
+      "code": "NO",
+      "iso": true,
+      "zhCn": "挪威",
+      "zhCnFull": "挪威",
+      "zhTw": "挪威",
+      "zhTwFull": "挪威",
+      "en": "Norway",
+      "continent": "Europe",
+      "twemojiKey": "1f1f3-1f1f4",
+      "flagKey": "no",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "no",
+        "nor",
+        "norway",
+        "oslo",
+        "挪威"
+      ]
+    },
+    {
+      "code": "NP",
+      "iso": true,
+      "zhCn": "尼泊尔",
+      "zhCnFull": "尼泊尔",
+      "zhTw": "尼泊爾",
+      "zhTwFull": "尼泊爾",
+      "en": "Nepal",
+      "continent": "Asia",
+      "twemojiKey": "1f1f3-1f1f5",
+      "flagKey": "np",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "nepal",
+        "np",
+        "尼泊尔",
+        "尼泊爾"
+      ]
+    },
+    {
+      "code": "NR",
+      "iso": true,
+      "zhCn": "瑙鲁",
+      "zhCnFull": "瑙鲁",
+      "zhTw": "諾魯",
+      "zhTwFull": "諾魯",
+      "en": "Nauru",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f3-1f1f7",
+      "flagKey": "nr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "nauru",
+        "nr",
+        "瑙鲁",
+        "諾魯"
+      ]
+    },
+    {
+      "code": "NU",
+      "iso": true,
+      "zhCn": "纽埃",
+      "zhCnFull": "纽埃",
+      "zhTw": "紐埃島",
+      "zhTwFull": "紐埃島",
+      "en": "Niue",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f3-1f1fa",
+      "flagKey": "nu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "niue",
+        "nu",
+        "紐埃島",
+        "纽埃"
+      ]
+    },
+    {
+      "code": "NZ",
+      "iso": true,
+      "zhCn": "新西兰",
+      "zhCnFull": "新西兰",
+      "zhTw": "紐西蘭",
+      "zhTwFull": "紐西蘭",
+      "en": "New Zealand",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f3-1f1ff",
+      "flagKey": "nz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "new zealand",
+        "nz",
+        "nzl",
+        "新西兰",
+        "紐西蘭",
+        "纽西兰"
+      ]
+    },
+    {
+      "code": "OM",
+      "iso": true,
+      "zhCn": "阿曼",
+      "zhCnFull": "阿曼",
+      "zhTw": "阿曼",
+      "zhTwFull": "阿曼",
+      "en": "Oman",
+      "continent": "Asia",
+      "twemojiKey": "1f1f4-1f1f2",
+      "flagKey": "om",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "om",
+        "oman",
+        "阿曼"
+      ]
+    },
+    {
+      "code": "PA",
+      "iso": true,
+      "zhCn": "巴拿马",
+      "zhCnFull": "巴拿马",
+      "zhTw": "巴拿馬",
+      "zhTwFull": "巴拿馬",
+      "en": "Panama",
+      "continent": "North America",
+      "twemojiKey": "1f1f5-1f1e6",
+      "flagKey": "pa",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pa",
+        "panama",
+        "巴拿馬",
+        "巴拿马"
+      ]
+    },
+    {
+      "code": "PC",
+      "iso": false,
+      "zhCn": "太平洋共同体",
+      "zhCnFull": "太平洋共同体",
+      "zhTw": "太平洋共同體",
+      "zhTwFull": "太平洋共同體",
+      "en": "Pacific Community",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "pc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pacific community",
+        "pc",
+        "太平洋共同体",
+        "太平洋共同體"
+      ]
+    },
+    {
+      "code": "PE",
+      "iso": true,
+      "zhCn": "秘鲁",
+      "zhCnFull": "秘鲁",
+      "zhTw": "秘魯",
+      "zhTwFull": "秘魯",
+      "en": "Peru",
+      "continent": "South America",
+      "twemojiKey": "1f1f5-1f1ea",
+      "flagKey": "pe",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pe",
+        "peru",
+        "秘魯",
+        "秘鲁"
+      ]
+    },
+    {
+      "code": "PF",
+      "iso": true,
+      "zhCn": "法属波利尼西亚",
+      "zhCnFull": "法属波利尼西亚",
+      "zhTw": "法屬玻里尼西亞",
+      "zhTwFull": "法屬玻里尼西亞",
+      "en": "French Polynesia",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f5-1f1eb",
+      "flagKey": "pf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "french polynesia",
+        "pf",
+        "法属波利尼西亚",
+        "法屬玻里尼西亞"
+      ]
+    },
+    {
+      "code": "PG",
+      "iso": true,
+      "zhCn": "巴布亚新几内亚",
+      "zhCnFull": "巴布亚新几内亚",
+      "zhTw": "巴布亞紐幾內亞",
+      "zhTwFull": "巴布亞紐幾內亞",
+      "en": "Papua New Guinea",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f5-1f1ec",
+      "flagKey": "pg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "papua new guinea",
+        "pg",
+        "巴布亚新几内亚",
+        "巴布亞紐幾內亞"
+      ]
+    },
+    {
+      "code": "PH",
+      "iso": true,
+      "zhCn": "菲律宾",
+      "zhCnFull": "菲律宾",
+      "zhTw": "菲律賓",
+      "zhTwFull": "菲律賓",
+      "en": "Philippines",
+      "continent": "Asia",
+      "twemojiKey": "1f1f5-1f1ed",
+      "flagKey": "ph",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "manila",
+        "ph",
+        "philippines",
+        "phl",
+        "菲律宾",
+        "菲律賓"
+      ]
+    },
+    {
+      "code": "PK",
+      "iso": true,
+      "zhCn": "巴基斯坦",
+      "zhCnFull": "巴基斯坦",
+      "zhTw": "巴基斯坦",
+      "zhTwFull": "巴基斯坦",
+      "en": "Pakistan",
+      "continent": "Asia",
+      "twemojiKey": "1f1f5-1f1f0",
+      "flagKey": "pk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pakistan",
+        "pk",
+        "巴基斯坦"
+      ]
+    },
+    {
+      "code": "PL",
+      "iso": true,
+      "zhCn": "波兰",
+      "zhCnFull": "波兰",
+      "zhTw": "波蘭",
+      "zhTwFull": "波蘭",
+      "en": "Poland",
+      "continent": "Europe",
+      "twemojiKey": "1f1f5-1f1f1",
+      "flagKey": "pl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pl",
+        "pol",
+        "poland",
+        "warsaw",
+        "波兰",
+        "波蘭"
+      ]
+    },
+    {
+      "code": "PM",
+      "iso": true,
+      "zhCn": "圣皮埃尔和密克隆群岛",
+      "zhCnFull": "圣皮埃尔和密克隆群岛",
+      "zhTw": "聖皮埃與密克隆群島",
+      "zhTwFull": "聖皮埃與密克隆群島",
+      "en": "Saint Pierre and Miquelon",
+      "continent": "North America",
+      "twemojiKey": "1f1f5-1f1f2",
+      "flagKey": "pm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pm",
+        "saint pierre and miquelon",
+        "st. pierre & miquelon",
+        "圣皮埃尔和密克隆群岛",
+        "聖皮埃與密克隆群島"
+      ]
+    },
+    {
+      "code": "PN",
+      "iso": true,
+      "zhCn": "皮特凯恩群岛",
+      "zhCnFull": "皮特凯恩群岛",
+      "zhTw": "皮特肯群島",
+      "zhTwFull": "皮特肯群島",
+      "en": "Pitcairn",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f5-1f1f3",
+      "flagKey": "pn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pitcairn",
+        "pitcairn islands",
+        "pn",
+        "皮特凯恩群岛",
+        "皮特肯群島"
+      ]
+    },
+    {
+      "code": "PR",
+      "iso": true,
+      "zhCn": "波多黎各",
+      "zhCnFull": "波多黎各",
+      "zhTw": "波多黎各",
+      "zhTwFull": "波多黎各",
+      "en": "Puerto Rico",
+      "continent": "North America",
+      "twemojiKey": "1f1f5-1f1f7",
+      "flagKey": "pr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "pr",
+        "puerto rico",
+        "波多黎各"
+      ]
+    },
+    {
+      "code": "PS",
+      "iso": true,
+      "zhCn": "巴勒斯坦领土",
+      "zhCnFull": "巴勒斯坦领土",
+      "zhTw": "巴勒斯坦自治區",
+      "zhTwFull": "巴勒斯坦自治區",
+      "en": "State of Palestine",
+      "continent": "Asia",
+      "twemojiKey": "1f1f5-1f1f8",
+      "flagKey": "ps",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "palestinian territories",
+        "ps",
+        "state of palestine",
+        "巴勒斯坦自治區",
+        "巴勒斯坦领土"
+      ]
+    },
+    {
+      "code": "PT",
+      "iso": true,
+      "zhCn": "葡萄牙",
+      "zhCnFull": "葡萄牙",
+      "zhTw": "葡萄牙",
+      "zhTwFull": "葡萄牙",
+      "en": "Portugal",
+      "continent": "Europe",
+      "twemojiKey": "1f1f5-1f1f9",
+      "flagKey": "pt",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "lisbon",
+        "portugal",
+        "prt",
+        "pt",
+        "葡萄牙"
+      ]
+    },
+    {
+      "code": "PT-20",
+      "iso": false,
+      "zhCn": "亚速尔群岛",
+      "zhCnFull": "亚速尔群岛",
+      "zhTw": "亞速群島",
+      "zhTwFull": "亞速群島",
+      "en": "Azores",
+      "continent": "Europe",
+      "twemojiKey": null,
+      "flagKey": "pt-20",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "azores",
+        "pt-20",
+        "亚速尔群岛",
+        "亞速群島"
+      ]
+    },
+    {
+      "code": "PT-30",
+      "iso": false,
+      "zhCn": "马德拉群岛",
+      "zhCnFull": "马德拉群岛",
+      "zhTw": "馬德拉群島",
+      "zhTwFull": "馬德拉群島",
+      "en": "Madeira",
+      "continent": "Europe",
+      "twemojiKey": null,
+      "flagKey": "pt-30",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "madeira",
+        "pt-30",
+        "馬德拉群島",
+        "马德拉群岛"
+      ]
+    },
+    {
+      "code": "PW",
+      "iso": true,
+      "zhCn": "帕劳",
+      "zhCnFull": "帕劳",
+      "zhTw": "帛琉",
+      "zhTwFull": "帛琉",
+      "en": "Palau",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f5-1f1fc",
+      "flagKey": "pw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "palau",
+        "pw",
+        "帕劳",
+        "帛琉"
+      ]
+    },
+    {
+      "code": "PY",
+      "iso": true,
+      "zhCn": "巴拉圭",
+      "zhCnFull": "巴拉圭",
+      "zhTw": "巴拉圭",
+      "zhTwFull": "巴拉圭",
+      "en": "Paraguay",
+      "continent": "South America",
+      "twemojiKey": "1f1f5-1f1fe",
+      "flagKey": "py",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "paraguay",
+        "py",
+        "巴拉圭"
+      ]
+    },
+    {
+      "code": "QA",
+      "iso": true,
+      "zhCn": "卡塔尔",
+      "zhCnFull": "卡塔尔",
+      "zhTw": "卡達",
+      "zhTwFull": "卡達",
+      "en": "Qatar",
+      "continent": "Asia",
+      "twemojiKey": "1f1f6-1f1e6",
+      "flagKey": "qa",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "qa",
+        "qatar",
+        "卡塔尔",
+        "卡達"
+      ]
+    },
+    {
+      "code": "RE",
+      "iso": true,
+      "zhCn": "留尼汪",
+      "zhCnFull": "留尼汪",
+      "zhTw": "留尼旺",
+      "zhTwFull": "留尼旺",
+      "en": "Réunion",
+      "continent": "Africa",
+      "twemojiKey": "1f1f7-1f1ea",
+      "flagKey": "re",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "re",
+        "réunion",
+        "留尼旺",
+        "留尼汪"
+      ]
+    },
+    {
+      "code": "RO",
+      "iso": true,
+      "zhCn": "罗马尼亚",
+      "zhCnFull": "罗马尼亚",
+      "zhTw": "羅馬尼亞",
+      "zhTwFull": "羅馬尼亞",
+      "en": "Romania",
+      "continent": "Europe",
+      "twemojiKey": "1f1f7-1f1f4",
+      "flagKey": "ro",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ro",
+        "romania",
+        "罗马尼亚",
+        "羅馬尼亞"
+      ]
+    },
+    {
+      "code": "RS",
+      "iso": true,
+      "zhCn": "塞尔维亚",
+      "zhCnFull": "塞尔维亚",
+      "zhTw": "塞爾維亞",
+      "zhTwFull": "塞爾維亞",
+      "en": "Serbia",
+      "continent": "Europe",
+      "twemojiKey": "1f1f7-1f1f8",
+      "flagKey": "rs",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "rs",
+        "serbia",
+        "塞尔维亚",
+        "塞爾維亞"
+      ]
+    },
+    {
+      "code": "RU",
+      "iso": true,
+      "zhCn": "俄罗斯",
+      "zhCnFull": "俄罗斯",
+      "zhTw": "俄羅斯",
+      "zhTwFull": "俄羅斯",
+      "en": "Russia",
+      "continent": "Europe",
+      "twemojiKey": "1f1f7-1f1fa",
+      "flagKey": "ru",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "moscow",
+        "ru",
+        "rus",
+        "russia",
+        "俄",
+        "俄罗斯",
+        "俄羅斯"
+      ]
+    },
+    {
+      "code": "RW",
+      "iso": true,
+      "zhCn": "卢旺达",
+      "zhCnFull": "卢旺达",
+      "zhTw": "盧安達",
+      "zhTwFull": "盧安達",
+      "en": "Rwanda",
+      "continent": "Africa",
+      "twemojiKey": "1f1f7-1f1fc",
+      "flagKey": "rw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "rw",
+        "rwanda",
+        "卢旺达",
+        "盧安達"
+      ]
+    },
+    {
+      "code": "SA",
+      "iso": true,
+      "zhCn": "沙特阿拉伯",
+      "zhCnFull": "沙特阿拉伯",
+      "zhTw": "沙烏地阿拉伯",
+      "zhTwFull": "沙烏地阿拉伯",
+      "en": "Saudi Arabia",
+      "continent": "Asia",
+      "twemojiKey": "1f1f8-1f1e6",
+      "flagKey": "sa",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sa",
+        "saudi arabia",
+        "沙烏地阿拉伯",
+        "沙特阿拉伯"
+      ]
+    },
+    {
+      "code": "SB",
+      "iso": true,
+      "zhCn": "所罗门群岛",
+      "zhCnFull": "所罗门群岛",
+      "zhTw": "索羅門群島",
+      "zhTwFull": "索羅門群島",
+      "en": "Solomon Islands",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f8-1f1e7",
+      "flagKey": "sb",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sb",
+        "solomon islands",
+        "所罗门群岛",
+        "索羅門群島"
+      ]
+    },
+    {
+      "code": "SC",
+      "iso": true,
+      "zhCn": "塞舌尔",
+      "zhCnFull": "塞舌尔",
+      "zhTw": "塞席爾",
+      "zhTwFull": "塞席爾",
+      "en": "Seychelles",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1e8",
+      "flagKey": "sc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sc",
+        "seychelles",
+        "塞席爾",
+        "塞舌尔"
+      ]
+    },
+    {
+      "code": "SD",
+      "iso": true,
+      "zhCn": "苏丹",
+      "zhCnFull": "苏丹",
+      "zhTw": "蘇丹",
+      "zhTwFull": "蘇丹",
+      "en": "Sudan",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1e9",
+      "flagKey": "sd",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sd",
+        "sudan",
+        "苏丹",
+        "蘇丹"
+      ]
+    },
+    {
+      "code": "SE",
+      "iso": true,
+      "zhCn": "瑞典",
+      "zhCnFull": "瑞典",
+      "zhTw": "瑞典",
+      "zhTwFull": "瑞典",
+      "en": "Sweden",
+      "continent": "Europe",
+      "twemojiKey": "1f1f8-1f1ea",
+      "flagKey": "se",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "se",
+        "stockholm",
+        "swe",
+        "sweden",
+        "瑞典"
+      ]
+    },
+    {
+      "code": "SG",
+      "iso": true,
+      "zhCn": "新加坡",
+      "zhCnFull": "新加坡",
+      "zhTw": "新加坡",
+      "zhTwFull": "新加坡",
+      "en": "Singapore",
+      "continent": "Asia",
+      "twemojiKey": "1f1f8-1f1ec",
+      "flagKey": "sg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sg",
+        "sgp",
+        "singapore",
+        "坡县",
+        "新",
+        "新加坡",
+        "狮城"
+      ]
+    },
+    {
+      "code": "SH",
+      "iso": true,
+      "zhCn": "圣赫勒拿",
+      "zhCnFull": "圣赫勒拿",
+      "zhTw": "聖赫勒拿島",
+      "zhTwFull": "聖赫勒拿島",
+      "en": "Saint Helena, Ascension and Tristan da Cunha",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1ed",
+      "flagKey": "sh",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "saint helena, ascension and tristan da cunha",
+        "sh",
+        "st. helena",
+        "圣赫勒拿",
+        "聖赫勒拿島"
+      ]
+    },
+    {
+      "code": "SH-AC",
+      "iso": false,
+      "zhCn": "Ascension Island",
+      "zhCnFull": "Ascension Island",
+      "zhTw": "Ascension Island",
+      "zhTwFull": "Ascension Island",
+      "en": "Ascension Island",
+      "continent": "Africa",
+      "twemojiKey": null,
+      "flagKey": "sh-ac",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ascension island",
+        "sh-ac"
+      ]
+    },
+    {
+      "code": "SH-HL",
+      "iso": false,
+      "zhCn": "圣赫勒拿",
+      "zhCnFull": "圣赫勒拿",
+      "zhTw": "聖赫倫那",
+      "zhTwFull": "聖赫倫那",
+      "en": "Saint Helena",
+      "continent": "Africa",
+      "twemojiKey": null,
+      "flagKey": "sh-hl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "saint helena",
+        "sh-hl",
+        "圣赫勒拿",
+        "聖赫倫那"
+      ]
+    },
+    {
+      "code": "SH-TA",
+      "iso": false,
+      "zhCn": "Tristan da Cunha",
+      "zhCnFull": "Tristan da Cunha",
+      "zhTw": "Tristan da Cunha",
+      "zhTwFull": "Tristan da Cunha",
+      "en": "Tristan da Cunha",
+      "continent": "Africa",
+      "twemojiKey": null,
+      "flagKey": "sh-ta",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sh-ta",
+        "tristan da cunha"
+      ]
+    },
+    {
+      "code": "SI",
+      "iso": true,
+      "zhCn": "斯洛文尼亚",
+      "zhCnFull": "斯洛文尼亚",
+      "zhTw": "斯洛維尼亞",
+      "zhTwFull": "斯洛維尼亞",
+      "en": "Slovenia",
+      "continent": "Europe",
+      "twemojiKey": "1f1f8-1f1ee",
+      "flagKey": "si",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "si",
+        "slovenia",
+        "斯洛文尼亚",
+        "斯洛維尼亞"
+      ]
+    },
+    {
+      "code": "SJ",
+      "iso": true,
+      "zhCn": "斯瓦尔巴和扬马延",
+      "zhCnFull": "斯瓦尔巴和扬马延",
+      "zhTw": "挪威屬斯瓦巴及尖棉",
+      "zhTwFull": "挪威屬斯瓦巴及尖棉",
+      "en": "Svalbard and Jan Mayen",
+      "continent": "Europe",
+      "twemojiKey": "1f1f8-1f1ef",
+      "flagKey": "sj",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sj",
+        "svalbard & jan mayen",
+        "svalbard and jan mayen",
+        "挪威屬斯瓦巴及尖棉",
+        "斯瓦尔巴和扬马延"
+      ]
+    },
+    {
+      "code": "SK",
+      "iso": true,
+      "zhCn": "斯洛伐克",
+      "zhCnFull": "斯洛伐克",
+      "zhTw": "斯洛伐克",
+      "zhTwFull": "斯洛伐克",
+      "en": "Slovakia",
+      "continent": "Europe",
+      "twemojiKey": "1f1f8-1f1f0",
+      "flagKey": "sk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sk",
+        "slovakia",
+        "斯洛伐克"
+      ]
+    },
+    {
+      "code": "SL",
+      "iso": true,
+      "zhCn": "塞拉利昂",
+      "zhCnFull": "塞拉利昂",
+      "zhTw": "獅子山",
+      "zhTwFull": "獅子山",
+      "en": "Sierra Leone",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1f1",
+      "flagKey": "sl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sierra leone",
+        "sl",
+        "塞拉利昂",
+        "獅子山"
+      ]
+    },
+    {
+      "code": "SM",
+      "iso": true,
+      "zhCn": "圣马力诺",
+      "zhCnFull": "圣马力诺",
+      "zhTw": "聖馬利諾",
+      "zhTwFull": "聖馬利諾",
+      "en": "San Marino",
+      "continent": "Europe",
+      "twemojiKey": "1f1f8-1f1f2",
+      "flagKey": "sm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "san marino",
+        "sm",
+        "圣马力诺",
+        "聖馬利諾"
+      ]
+    },
+    {
+      "code": "SN",
+      "iso": true,
+      "zhCn": "塞内加尔",
+      "zhCnFull": "塞内加尔",
+      "zhTw": "塞內加爾",
+      "zhTwFull": "塞內加爾",
+      "en": "Senegal",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1f3",
+      "flagKey": "sn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "senegal",
+        "sn",
+        "塞內加爾",
+        "塞内加尔"
+      ]
+    },
+    {
+      "code": "SO",
+      "iso": true,
+      "zhCn": "索马里",
+      "zhCnFull": "索马里",
+      "zhTw": "索馬利亞",
+      "zhTwFull": "索馬利亞",
+      "en": "Somalia",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1f4",
+      "flagKey": "so",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "so",
+        "somalia",
+        "索馬利亞",
+        "索马里"
+      ]
+    },
+    {
+      "code": "SR",
+      "iso": true,
+      "zhCn": "苏里南",
+      "zhCnFull": "苏里南",
+      "zhTw": "蘇利南",
+      "zhTwFull": "蘇利南",
+      "en": "Suriname",
+      "continent": "South America",
+      "twemojiKey": "1f1f8-1f1f7",
+      "flagKey": "sr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sr",
+        "suriname",
+        "苏里南",
+        "蘇利南"
+      ]
+    },
+    {
+      "code": "SS",
+      "iso": true,
+      "zhCn": "南苏丹",
+      "zhCnFull": "南苏丹",
+      "zhTw": "南蘇丹",
+      "zhTwFull": "南蘇丹",
+      "en": "South Sudan",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1f8",
+      "flagKey": "ss",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "south sudan",
+        "ss",
+        "南苏丹",
+        "南蘇丹"
+      ]
+    },
+    {
+      "code": "ST",
+      "iso": true,
+      "zhCn": "圣多美和普林西比",
+      "zhCnFull": "圣多美和普林西比",
+      "zhTw": "聖多美普林西比",
+      "zhTwFull": "聖多美普林西比",
+      "en": "Sao Tome and Principe",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1f9",
+      "flagKey": "st",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sao tome and principe",
+        "st",
+        "são tomé & príncipe",
+        "圣多美和普林西比",
+        "聖多美普林西比"
+      ]
+    },
+    {
+      "code": "SV",
+      "iso": true,
+      "zhCn": "萨尔瓦多",
+      "zhCnFull": "萨尔瓦多",
+      "zhTw": "薩爾瓦多",
+      "zhTwFull": "薩爾瓦多",
+      "en": "El Salvador",
+      "continent": "North America",
+      "twemojiKey": "1f1f8-1f1fb",
+      "flagKey": "sv",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "el salvador",
+        "sv",
+        "萨尔瓦多",
+        "薩爾瓦多"
+      ]
+    },
+    {
+      "code": "SX",
+      "iso": true,
+      "zhCn": "荷属圣马丁",
+      "zhCnFull": "荷属圣马丁",
+      "zhTw": "荷屬聖馬丁",
+      "zhTwFull": "荷屬聖馬丁",
+      "en": "Sint Maarten",
+      "continent": "North America",
+      "twemojiKey": "1f1f8-1f1fd",
+      "flagKey": "sx",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sint maarten",
+        "sx",
+        "荷属圣马丁",
+        "荷屬聖馬丁"
+      ]
+    },
+    {
+      "code": "SY",
+      "iso": true,
+      "zhCn": "叙利亚",
+      "zhCnFull": "叙利亚",
+      "zhTw": "敘利亞",
+      "zhTwFull": "敘利亞",
+      "en": "Syria",
+      "continent": "Asia",
+      "twemojiKey": "1f1f8-1f1fe",
+      "flagKey": "sy",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sy",
+        "syria",
+        "叙利亚",
+        "敘利亞"
+      ]
+    },
+    {
+      "code": "SZ",
+      "iso": true,
+      "zhCn": "斯威士兰",
+      "zhCnFull": "斯威士兰",
+      "zhTw": "史瓦帝尼",
+      "zhTwFull": "史瓦帝尼",
+      "en": "Eswatini",
+      "continent": "Africa",
+      "twemojiKey": "1f1f8-1f1ff",
+      "flagKey": "sz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "eswatini",
+        "sz",
+        "史瓦帝尼",
+        "斯威士兰"
+      ]
+    },
+    {
+      "code": "TA",
+      "iso": false,
+      "zhCn": "特里斯坦-达库尼亚",
+      "zhCnFull": "特里斯坦-达库尼亚群岛",
+      "zhTw": "特里斯坦達庫尼亞",
+      "zhTwFull": "特里斯坦達庫尼亞群島",
+      "en": "Tristan da Cunha",
+      "continent": "",
+      "twemojiKey": "1f1f9-1f1e6",
+      "flagKey": "sh-ta",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "sh-ta",
+        "ta",
+        "tristan da cunha",
+        "特里斯坦-达库尼亚",
+        "特里斯坦-达库尼亚群岛",
+        "特里斯坦達庫尼亞",
+        "特里斯坦達庫尼亞群島"
+      ]
+    },
+    {
+      "code": "TC",
+      "iso": true,
+      "zhCn": "特克斯和凯科斯群岛",
+      "zhCnFull": "特克斯和凯科斯群岛",
+      "zhTw": "土克斯及開科斯群島",
+      "zhTwFull": "土克斯及開科斯群島",
+      "en": "Turks and Caicos Islands",
+      "continent": "North America",
+      "twemojiKey": "1f1f9-1f1e8",
+      "flagKey": "tc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tc",
+        "turks & caicos islands",
+        "turks and caicos islands",
+        "土克斯及開科斯群島",
+        "特克斯和凯科斯群岛"
+      ]
+    },
+    {
+      "code": "TD",
+      "iso": true,
+      "zhCn": "乍得",
+      "zhCnFull": "乍得",
+      "zhTw": "查德",
+      "zhTwFull": "查德",
+      "en": "Chad",
+      "continent": "Africa",
+      "twemojiKey": "1f1f9-1f1e9",
+      "flagKey": "td",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "chad",
+        "td",
+        "乍得",
+        "查德"
+      ]
+    },
+    {
+      "code": "TF",
+      "iso": true,
+      "zhCn": "法属南部领地",
+      "zhCnFull": "法属南部领地",
+      "zhTw": "法屬南部屬地",
+      "zhTwFull": "法屬南部屬地",
+      "en": "French Southern Territories",
+      "continent": "Africa",
+      "twemojiKey": "1f1f9-1f1eb",
+      "flagKey": "tf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "french southern territories",
+        "tf",
+        "法属南部领地",
+        "法屬南部屬地"
+      ]
+    },
+    {
+      "code": "TG",
+      "iso": true,
+      "zhCn": "多哥",
+      "zhCnFull": "多哥",
+      "zhTw": "多哥",
+      "zhTwFull": "多哥",
+      "en": "Togo",
+      "continent": "Africa",
+      "twemojiKey": "1f1f9-1f1ec",
+      "flagKey": "tg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tg",
+        "togo",
+        "多哥"
+      ]
+    },
+    {
+      "code": "TH",
+      "iso": true,
+      "zhCn": "泰国",
+      "zhCnFull": "泰国",
+      "zhTw": "泰國",
+      "zhTwFull": "泰國",
+      "en": "Thailand",
+      "continent": "Asia",
+      "twemojiKey": "1f1f9-1f1ed",
+      "flagKey": "th",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "bangkok",
+        "th",
+        "tha",
+        "thailand",
+        "泰国",
+        "泰國"
+      ]
+    },
+    {
+      "code": "TJ",
+      "iso": true,
+      "zhCn": "塔吉克斯坦",
+      "zhCnFull": "塔吉克斯坦",
+      "zhTw": "塔吉克",
+      "zhTwFull": "塔吉克",
+      "en": "Tajikistan",
+      "continent": "Asia",
+      "twemojiKey": "1f1f9-1f1ef",
+      "flagKey": "tj",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tajikistan",
+        "tj",
+        "塔吉克",
+        "塔吉克斯坦"
+      ]
+    },
+    {
+      "code": "TK",
+      "iso": true,
+      "zhCn": "托克劳",
+      "zhCnFull": "托克劳",
+      "zhTw": "托克勞群島",
+      "zhTwFull": "托克勞群島",
+      "en": "Tokelau",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f9-1f1f0",
+      "flagKey": "tk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tk",
+        "tokelau",
+        "托克劳",
+        "托克勞群島"
+      ]
+    },
+    {
+      "code": "TL",
+      "iso": true,
+      "zhCn": "东帝汶",
+      "zhCnFull": "东帝汶",
+      "zhTw": "東帝汶",
+      "zhTwFull": "東帝汶",
+      "en": "Timor-Leste",
+      "continent": "Asia",
+      "twemojiKey": "1f1f9-1f1f1",
+      "flagKey": "tl",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "timor-leste",
+        "tl",
+        "东帝汶",
+        "東帝汶"
+      ]
+    },
+    {
+      "code": "TM",
+      "iso": true,
+      "zhCn": "土库曼斯坦",
+      "zhCnFull": "土库曼斯坦",
+      "zhTw": "土庫曼",
+      "zhTwFull": "土庫曼",
+      "en": "Turkmenistan",
+      "continent": "Asia",
+      "twemojiKey": "1f1f9-1f1f2",
+      "flagKey": "tm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tm",
+        "turkmenistan",
+        "土库曼斯坦",
+        "土庫曼"
+      ]
+    },
+    {
+      "code": "TN",
+      "iso": true,
+      "zhCn": "突尼斯",
+      "zhCnFull": "突尼斯",
+      "zhTw": "突尼西亞",
+      "zhTwFull": "突尼西亞",
+      "en": "Tunisia",
+      "continent": "Africa",
+      "twemojiKey": "1f1f9-1f1f3",
+      "flagKey": "tn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tn",
+        "tunisia",
+        "突尼斯",
+        "突尼西亞"
+      ]
+    },
+    {
+      "code": "TO",
+      "iso": true,
+      "zhCn": "汤加",
+      "zhCnFull": "汤加",
+      "zhTw": "東加",
+      "zhTwFull": "東加",
+      "en": "Tonga",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f9-1f1f4",
+      "flagKey": "to",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "to",
+        "tonga",
+        "東加",
+        "汤加"
+      ]
+    },
+    {
+      "code": "TR",
+      "iso": true,
+      "zhCn": "土耳其",
+      "zhCnFull": "土耳其",
+      "zhTw": "土耳其",
+      "zhTwFull": "土耳其",
+      "en": "Turkey",
+      "continent": "Asia",
+      "twemojiKey": "1f1f9-1f1f7",
+      "flagKey": "tr",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "istanbul",
+        "tr",
+        "tur",
+        "turkey",
+        "turkiye",
+        "türkiye",
+        "土耳其"
+      ]
+    },
+    {
+      "code": "TT",
+      "iso": true,
+      "zhCn": "特立尼达和多巴哥",
+      "zhCnFull": "特立尼达和多巴哥",
+      "zhTw": "千里達及托巴哥",
+      "zhTwFull": "千里達及托巴哥",
+      "en": "Trinidad and Tobago",
+      "continent": "North America",
+      "twemojiKey": "1f1f9-1f1f9",
+      "flagKey": "tt",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "trinidad & tobago",
+        "trinidad and tobago",
+        "tt",
+        "千里達及托巴哥",
+        "特立尼达和多巴哥"
+      ]
+    },
+    {
+      "code": "TV",
+      "iso": true,
+      "zhCn": "图瓦卢",
+      "zhCnFull": "图瓦卢",
+      "zhTw": "吐瓦魯",
+      "zhTwFull": "吐瓦魯",
+      "en": "Tuvalu",
+      "continent": "Oceania",
+      "twemojiKey": "1f1f9-1f1fb",
+      "flagKey": "tv",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tuvalu",
+        "tv",
+        "吐瓦魯",
+        "图瓦卢"
+      ]
+    },
+    {
+      "code": "TW",
+      "iso": true,
+      "zhCn": "台湾",
+      "zhCnFull": "台湾",
+      "zhTw": "台灣",
+      "zhTwFull": "台灣",
+      "en": "Taiwan",
+      "continent": "Asia",
+      "twemojiKey": "1f1f9-1f1fc",
+      "flagKey": "tw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "formosa",
+        "roc",
+        "taipei",
+        "taiwan",
+        "tw",
+        "tw node",
+        "twn",
+        "台",
+        "台北",
+        "台湾",
+        "台湾省",
+        "台灣",
+        "臺北"
+      ]
+    },
+    {
+      "code": "TZ",
+      "iso": true,
+      "zhCn": "坦桑尼亚",
+      "zhCnFull": "坦桑尼亚",
+      "zhTw": "坦尚尼亞",
+      "zhTwFull": "坦尚尼亞",
+      "en": "Tanzania",
+      "continent": "Africa",
+      "twemojiKey": "1f1f9-1f1ff",
+      "flagKey": "tz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "tanzania",
+        "tz",
+        "坦尚尼亞",
+        "坦桑尼亚"
+      ]
+    },
+    {
+      "code": "UA",
+      "iso": true,
+      "zhCn": "乌克兰",
+      "zhCnFull": "乌克兰",
+      "zhTw": "烏克蘭",
+      "zhTwFull": "烏克蘭",
+      "en": "Ukraine",
+      "continent": "Europe",
+      "twemojiKey": "1f1fa-1f1e6",
+      "flagKey": "ua",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ua",
+        "ukr",
+        "ukraine",
+        "乌克兰",
+        "烏克蘭"
+      ]
+    },
+    {
+      "code": "UG",
+      "iso": true,
+      "zhCn": "乌干达",
+      "zhCnFull": "乌干达",
+      "zhTw": "烏干達",
+      "zhTwFull": "烏干達",
+      "en": "Uganda",
+      "continent": "Africa",
+      "twemojiKey": "1f1fa-1f1ec",
+      "flagKey": "ug",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ug",
+        "uganda",
+        "乌干达",
+        "烏干達"
+      ]
+    },
+    {
+      "code": "UM",
+      "iso": true,
+      "zhCn": "美国本土外小岛屿",
+      "zhCnFull": "美国本土外小岛屿",
+      "zhTw": "美國本土外小島嶼",
+      "zhTwFull": "美國本土外小島嶼",
+      "en": "United States Minor Outlying Islands",
+      "continent": "Oceania",
+      "twemojiKey": "1f1fa-1f1f2",
+      "flagKey": "um",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "u.s. outlying islands",
+        "um",
+        "united states minor outlying islands",
+        "美国本土外小岛屿",
+        "美國本土外小島嶼"
+      ]
+    },
+    {
+      "code": "UN",
+      "iso": false,
+      "zhCn": "联合国",
+      "zhCnFull": "联合国",
+      "zhTw": "聯合國",
+      "zhTwFull": "聯合國",
+      "en": "United Nations",
+      "continent": "",
+      "twemojiKey": "1f1fa-1f1f3",
+      "flagKey": "un",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "un",
+        "united nations",
+        "联合国",
+        "聯合國"
+      ]
+    },
+    {
+      "code": "US",
+      "iso": true,
+      "zhCn": "美国",
+      "zhCnFull": "美国",
+      "zhTw": "美國",
+      "zhTwFull": "美國",
+      "en": "United States",
+      "continent": "North America",
+      "twemojiKey": "1f1fa-1f1f8",
+      "flagKey": "us",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "america",
+        "united states",
+        "united states of america",
+        "us",
+        "us of a",
+        "usa",
+        "圣何塞",
+        "洛杉矶",
+        "硅谷",
+        "美",
+        "美东",
+        "美国",
+        "美國",
+        "美西"
+      ]
+    },
+    {
+      "code": "UY",
+      "iso": true,
+      "zhCn": "乌拉圭",
+      "zhCnFull": "乌拉圭",
+      "zhTw": "烏拉圭",
+      "zhTwFull": "烏拉圭",
+      "en": "Uruguay",
+      "continent": "South America",
+      "twemojiKey": "1f1fa-1f1fe",
+      "flagKey": "uy",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "uruguay",
+        "uy",
+        "乌拉圭",
+        "烏拉圭"
+      ]
+    },
+    {
+      "code": "UZ",
+      "iso": true,
+      "zhCn": "乌兹别克斯坦",
+      "zhCnFull": "乌兹别克斯坦",
+      "zhTw": "烏茲別克",
+      "zhTwFull": "烏茲別克",
+      "en": "Uzbekistan",
+      "continent": "Asia",
+      "twemojiKey": "1f1fa-1f1ff",
+      "flagKey": "uz",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "uz",
+        "uzbekistan",
+        "乌兹别克斯坦",
+        "烏茲別克"
+      ]
+    },
+    {
+      "code": "VA",
+      "iso": true,
+      "zhCn": "梵蒂冈",
+      "zhCnFull": "梵蒂冈",
+      "zhTw": "梵蒂岡",
+      "zhTwFull": "梵蒂岡",
+      "en": "Holy See",
+      "continent": "Europe",
+      "twemojiKey": "1f1fb-1f1e6",
+      "flagKey": "va",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "holy see",
+        "va",
+        "vatican city",
+        "梵蒂冈",
+        "梵蒂岡"
+      ]
+    },
+    {
+      "code": "VC",
+      "iso": true,
+      "zhCn": "圣文森特和格林纳丁斯",
+      "zhCnFull": "圣文森特和格林纳丁斯",
+      "zhTw": "聖文森及格瑞那丁",
+      "zhTwFull": "聖文森及格瑞那丁",
+      "en": "Saint Vincent and the Grenadines",
+      "continent": "North America",
+      "twemojiKey": "1f1fb-1f1e8",
+      "flagKey": "vc",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "saint vincent and the grenadines",
+        "st. vincent & grenadines",
+        "vc",
+        "圣文森特和格林纳丁斯",
+        "聖文森及格瑞那丁"
+      ]
+    },
+    {
+      "code": "VE",
+      "iso": true,
+      "zhCn": "委内瑞拉",
+      "zhCnFull": "委内瑞拉",
+      "zhTw": "委內瑞拉",
+      "zhTwFull": "委內瑞拉",
+      "en": "Venezuela",
+      "continent": "South America",
+      "twemojiKey": "1f1fb-1f1ea",
+      "flagKey": "ve",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ve",
+        "venezuela",
+        "委內瑞拉",
+        "委内瑞拉"
+      ]
+    },
+    {
+      "code": "VG",
+      "iso": true,
+      "zhCn": "英属维尔京群岛",
+      "zhCnFull": "英属维尔京群岛",
+      "zhTw": "英屬維京群島",
+      "zhTwFull": "英屬維京群島",
+      "en": "Virgin Islands (British)",
+      "continent": "North America",
+      "twemojiKey": "1f1fb-1f1ec",
+      "flagKey": "vg",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "british virgin islands",
+        "vg",
+        "virgin islands (british)",
+        "英属维尔京群岛",
+        "英屬維京群島"
+      ]
+    },
+    {
+      "code": "VI",
+      "iso": true,
+      "zhCn": "美属维尔京群岛",
+      "zhCnFull": "美属维尔京群岛",
+      "zhTw": "美屬維京群島",
+      "zhTwFull": "美屬維京群島",
+      "en": "Virgin Islands (U.S.)",
+      "continent": "North America",
+      "twemojiKey": "1f1fb-1f1ee",
+      "flagKey": "vi",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "u.s. virgin islands",
+        "vi",
+        "virgin islands (u.s.)",
+        "美属维尔京群岛",
+        "美屬維京群島"
+      ]
+    },
+    {
+      "code": "VN",
+      "iso": true,
+      "zhCn": "越南",
+      "zhCnFull": "越南",
+      "zhTw": "越南",
+      "zhTwFull": "越南",
+      "en": "Vietnam",
+      "continent": "Asia",
+      "twemojiKey": "1f1fb-1f1f3",
+      "flagKey": "vn",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "hanoi",
+        "vietnam",
+        "vn",
+        "vnm",
+        "越南"
+      ]
+    },
+    {
+      "code": "VU",
+      "iso": true,
+      "zhCn": "瓦努阿图",
+      "zhCnFull": "瓦努阿图",
+      "zhTw": "萬那杜",
+      "zhTwFull": "萬那杜",
+      "en": "Vanuatu",
+      "continent": "Oceania",
+      "twemojiKey": "1f1fb-1f1fa",
+      "flagKey": "vu",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "vanuatu",
+        "vu",
+        "瓦努阿图",
+        "萬那杜"
+      ]
+    },
+    {
+      "code": "WF",
+      "iso": true,
+      "zhCn": "瓦利斯和富图纳",
+      "zhCnFull": "瓦利斯和富图纳",
+      "zhTw": "瓦利斯群島和富圖那群島",
+      "zhTwFull": "瓦利斯群島和富圖那群島",
+      "en": "Wallis and Futuna",
+      "continent": "Oceania",
+      "twemojiKey": "1f1fc-1f1eb",
+      "flagKey": "wf",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "wallis & futuna",
+        "wallis and futuna",
+        "wf",
+        "瓦利斯和富图纳",
+        "瓦利斯群島和富圖那群島"
+      ]
+    },
+    {
+      "code": "WS",
+      "iso": true,
+      "zhCn": "萨摩亚",
+      "zhCnFull": "萨摩亚",
+      "zhTw": "薩摩亞",
+      "zhTwFull": "薩摩亞",
+      "en": "Samoa",
+      "continent": "Oceania",
+      "twemojiKey": "1f1fc-1f1f8",
+      "flagKey": "ws",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "samoa",
+        "ws",
+        "萨摩亚",
+        "薩摩亞"
+      ]
+    },
+    {
+      "code": "XK",
+      "iso": false,
+      "zhCn": "科索沃",
+      "zhCnFull": "科索沃",
+      "zhTw": "科索沃",
+      "zhTwFull": "科索沃",
+      "en": "Kosovo",
+      "continent": "Europe",
+      "twemojiKey": "1f1fd-1f1f0",
+      "flagKey": "xk",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "kosovo",
+        "xk",
+        "xkx",
+        "科索沃"
+      ]
+    },
+    {
+      "code": "XX",
+      "iso": false,
+      "zhCn": "未知地区",
+      "zhCnFull": "未知地区",
+      "zhTw": "未知地區",
+      "zhTwFull": "未知地區",
+      "en": "Unknown",
+      "continent": "",
+      "twemojiKey": null,
+      "flagKey": "xx",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "unk",
+        "unknown",
+        "unrecognized",
+        "xx",
+        "未知",
+        "未知地区",
+        "未知地區"
+      ]
+    },
+    {
+      "code": "YE",
+      "iso": true,
+      "zhCn": "也门",
+      "zhCnFull": "也门",
+      "zhTw": "葉門",
+      "zhTwFull": "葉門",
+      "en": "Yemen",
+      "continent": "Asia",
+      "twemojiKey": "1f1fe-1f1ea",
+      "flagKey": "ye",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "ye",
+        "yemen",
+        "也门",
+        "葉門"
+      ]
+    },
+    {
+      "code": "YT",
+      "iso": true,
+      "zhCn": "马约特",
+      "zhCnFull": "马约特",
+      "zhTw": "馬約特島",
+      "zhTwFull": "馬約特島",
+      "en": "Mayotte",
+      "continent": "Africa",
+      "twemojiKey": "1f1fe-1f1f9",
+      "flagKey": "yt",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "mayotte",
+        "yt",
+        "馬約特島",
+        "马约特"
+      ]
+    },
+    {
+      "code": "ZA",
+      "iso": true,
+      "zhCn": "南非",
+      "zhCnFull": "南非",
+      "zhTw": "南非",
+      "zhTwFull": "南非",
+      "en": "South Africa",
+      "continent": "Africa",
+      "twemojiKey": "1f1ff-1f1e6",
+      "flagKey": "za",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "south africa",
+        "za",
+        "zaf",
+        "南非"
+      ]
+    },
+    {
+      "code": "ZM",
+      "iso": true,
+      "zhCn": "赞比亚",
+      "zhCnFull": "赞比亚",
+      "zhTw": "尚比亞",
+      "zhTwFull": "尚比亞",
+      "en": "Zambia",
+      "continent": "Africa",
+      "twemojiKey": "1f1ff-1f1f2",
+      "flagKey": "zm",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "zambia",
+        "zm",
+        "尚比亞",
+        "赞比亚"
+      ]
+    },
+    {
+      "code": "ZW",
+      "iso": true,
+      "zhCn": "津巴布韦",
+      "zhCnFull": "津巴布韦",
+      "zhTw": "辛巴威",
+      "zhTwFull": "辛巴威",
+      "en": "Zimbabwe",
+      "continent": "Africa",
+      "twemojiKey": "1f1ff-1f1fc",
+      "flagKey": "zw",
+      "flagSource": "flag-icons",
+      "aliases": [
+        "zimbabwe",
+        "zw",
+        "津巴布韦",
+        "辛巴威"
+      ]
+    }
+  ]
+}

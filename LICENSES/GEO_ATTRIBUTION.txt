@@ -1,0 +1,25 @@
+Meridian V1.0.0 — Geo Database Licenses & Attributions
+======================================================
+
+1. ASN.mmdb
+   Source: DB-IP IP to ASN Lite (2026-12)
+   URL: https://download.db-ip.com/free/dbip-asn-lite-2026-12.mmdb.gz
+   SHA-256 (decompressed): c9d3c3f57a9dc394e754094f5ff8d596857066efd4a5a862afe817bc97b98f66
+   License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+   Attribution: IP Geolocation by DB-IP (https://db-ip.com)
+
+2. GEOSITE.dat
+   Source: MetaCubeX/meta-rules-dat (release latest, 2026-12-30T02:54:42Z)
+   URL: https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat
+   SHA-256: bec00d6af03846c07318a7c362887d69d08530c4ea14979049138381d24c8ece
+   License: GPL-3.0 (upstream bases: v2fly/domain-list-community MIT, dnsmasq-china-list WTFPL, WindowsSpyBlocker MIT, TrackersListCollection MIT, gfwlist LGPL-2.1)
+
+3. GEOIP.dat & GEOIP.metadb
+   Source: MetaCubeX/meta-rules-dat (release latest, 2026-12-30T02:54:39Z / 02:54:40Z)
+   GEOIP.dat SHA-256: ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc
+   GEOIP.metadb SHA-256: 6e9acfd264b5549e3fd39063150143b22d52f9209002c08c4cb9634ddd211b4c
+   License: GPL-3.0 / CC-BY-SA-4.0 (upstream Loyalsoldier/geoip)
+   Notice: This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com.
+   Alternative pure CC BY 4.0 database: DB-IP Country Lite (https://db-ip.com).
+
+See GEO_DATA_PROVENANCE.md for complete verification details.

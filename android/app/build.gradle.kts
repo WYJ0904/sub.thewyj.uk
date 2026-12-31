@@ -1,31 +1,35 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.FileInputStream
 import java.util.Properties
 
 plugins {
     id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val localProperties = Properties().apply {
-    val localPropertiesFile = rootProject.file("local.properties")
-    if (localPropertiesFile.exists()) {
-        localPropertiesFile.inputStream().use { load(it) }
-    }
+val keystoreProps = Properties()
+val keystorePropsFile = rootProject.file("key.properties")
+if (keystorePropsFile.exists()) {
+    FileInputStream(keystorePropsFile).use { keystoreProps.load(it) }
 }
-
-val releaseStoreFile = file("keystore.jks")
-val releaseStorePassword = localProperties.getProperty("storePassword")
-val releaseKeyAlias = localProperties.getProperty("keyAlias")
-val releaseKeyPassword = localProperties.getProperty("keyPassword")
-val hasReleaseSigning = releaseStoreFile.exists() &&
-    releaseStorePassword != null &&
-    releaseKeyAlias != null &&
-    releaseKeyPassword != null
+val releaseStorePath = keystoreProps.getProperty("storeFile")
+    ?: System.getenv("MERIDIAN_KEYSTORE_PATH")
+val releaseStorePassword = keystoreProps.getProperty("storePassword")
+    ?: System.getenv("MERIDIAN_KEYSTORE_PASSWORD")
+val releaseKeyAlias = keystoreProps.getProperty("keyAlias")
+    ?: System.getenv("MERIDIAN_KEY_ALIAS")
+val releaseKeyPassword = keystoreProps.getProperty("keyPassword")
+    ?: System.getenv("MERIDIAN_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    file(releaseStorePath).exists()
 
 android {
-    namespace = "com.follow.clash"
-    compileSdk = libs.versions.compileSdk.get().toInt()
-    ndkVersion = libs.versions.ndkVersion.get()
+    namespace = "sub.thewyj.uk.meridian"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -33,79 +37,61 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.follow.clash"
-        minSdk = flutter.minSdkVersion
-        targetSdk = libs.versions.targetSdk.get().toInt()
+        // Official Meridian V1.0.0 Android applicationId (domain + product name, lowercase).
+        applicationId = "sub.thewyj.uk.meridian"
+        minSdk = 24
+        targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        val targetAbi = project.findProperty("targetAbi")?.toString()
+        if (!targetAbi.isNullOrBlank()) {
+            ndk {
+                abiFilters.clear()
+                abiFilters.add(targetAbi)
+            }
+        }
     }
 
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = releaseStoreFile
+                storeFile = file(releaseStorePath!!)
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
-        }
-    }
-
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
         }
     }
 
     buildTypes {
-        debug {
-            isMinifyEnabled = false
-            applicationIdSuffix = ".dev"
-        }
-
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Never silently ship debug-signed APKs as formal release.
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
-            } else {
-                signingConfig = signingConfigs.getByName("debug")
-                applicationIdSuffix = ".dev"
             }
-
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
         }
     }
-
-    sourceSets {
-        // Unit tests live under android/tests/ instead of each module's src/test.
-        getByName("test").java.setSrcDirs(listOf("../tests/app"))
-        getByName("test").kotlin.setSrcDirs(listOf("../tests/app"))
-    }
 }
 
 kotlin {
     compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    implementation(files("libs/clash-core.jar"))
+    // Pure Apache-2.0 QR decoder (GPL-3.0 compatible; no proprietary ML Kit/GMS).
+    implementation("com.google.zxing:core:3.5.3")
 }
 
 flutter {
     source = "../.."
-}
-
-dependencies {
-    implementation(project(":service"))
-    implementation(project(":common"))
-    implementation(project(":core"))
-    implementation(libs.core.splashscreen)
-    implementation(libs.gson)
-    implementation(libs.smali.dexlib2) {
-        exclude(group = "com.google.guava", module = "guava")
-    }
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.test)
 }
