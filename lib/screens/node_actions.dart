@@ -89,14 +89,28 @@ Future<void> pickQuickNode(
         builder: (ctx, _) {
           final c = MeridianColors.of(ctx);
           final snapshot = core.backendState;
-          final groups = snapshot.groups.where(
-            (g) => !g.hidden || g.name == snapshot.selectedGroupName,
-          );
-          final group =
-              groups
-                  .where((g) => g.name == snapshot.selectedGroupName)
-                  .firstOrNull ??
-              groups.firstOrNull;
+          final isGlobalMode = snapshot.outboundMode == MihomoMode.global;
+          final groups = snapshot.groups
+              .where(
+                (g) =>
+                    isGlobalMode
+                        ? g.name == 'GLOBAL'
+                        : (!g.hidden || g.name == snapshot.selectedGroupName) &&
+                            g.name != 'GLOBAL',
+              )
+              .toList(growable: false);
+          final effectiveGroups = groups.isNotEmpty
+              ? groups
+              : snapshot.groups
+                  .where((g) => !g.hidden || g.name == snapshot.selectedGroupName)
+                  .toList(growable: false);
+          final group = isGlobalMode
+              ? (effectiveGroups.where((g) => g.name == 'GLOBAL').firstOrNull ??
+                  effectiveGroups.firstOrNull)
+              : (effectiveGroups
+                      .where((g) => g.name == snapshot.selectedGroupName)
+                      .firstOrNull ??
+                  effectiveGroups.firstOrNull);
           if (group == null) return f.note('当前配置没有可选节点');
           final nodes = group.nodes
               .where((n) => n.name.toLowerCase().contains(query))
@@ -104,12 +118,14 @@ Future<void> pickQuickNode(
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (snapshot.outboundMode == MihomoMode.direct)
+                f.note('当前为直连模式，流量不经过代理组。'),
               DropdownButton<String>(
                 isExpanded: true,
                 itemHeight: 48,
                 value: group.name,
                 items: [
-                  for (final g in groups)
+                  for (final g in effectiveGroups)
                     DropdownMenuItem(
                       value: g.name,
                       child: EmojiText(
@@ -119,7 +135,7 @@ Future<void> pickQuickNode(
                       ),
                     ),
                 ],
-                onChanged: groups.length < 2
+                onChanged: effectiveGroups.length < 2
                     ? null
                     : (name) {
                         if (name != null && name != group.name) {

@@ -34,18 +34,27 @@ data class VpnOptions(
     val allowBypass: Boolean = true,
     val bypassPrivateRoutes: Boolean = true,
     val mtu: Int = 9000,
-    val stack: String = "gvisor",
+    val stack: String = "mips",
     val accessControlMode: VpnAccessControlMode = VpnAccessControlMode.ALL,
     val accessControlPackages: List<String> = emptyList(),
     val systemProxy: Boolean = false,
     val port: Int = 17890,
+    val congestionController: String = "cubic",
 ) {
     fun toTunOptionsJson(): String = JSONObject().apply {
         put("mtu", mtu.coerceIn(1280, 9000))
-        put("congestion-controller", "cubic")
+        put(
+            "congestion-controller",
+            congestionController.lowercase().takeIf {
+                it in setOf("cubic", "reno", "bbr", "bbr3")
+            } ?: "cubic",
+        )
     }.toString()
 
     companion object {
+        private val VALID_STACKS = setOf("mixed", "gvisor", "system", "mips")
+        private val VALID_CC = setOf("cubic", "reno", "bbr", "bbr3")
+
         fun fromMap(map: Map<String, Any?>?): VpnOptions {
             if (map == null) return VpnOptions()
             val pkgs = (map["accessControlPackages"] as? List<*>)
@@ -58,12 +67,15 @@ data class VpnOptions(
                 bypassPrivateRoutes = map["bypassPrivateRoutes"] as? Boolean ?: true,
                 mtu = (map["mtu"] as? Number)?.toInt()?.coerceIn(1280, 9000) ?: 9000,
                 stack = (map["stack"] as? String)?.lowercase()?.takeIf {
-                    it in setOf("mixed", "gvisor", "system", "mips")
-                } ?: "gvisor",
+                    it in VALID_STACKS
+                } ?: "mips",
                 accessControlMode = VpnAccessControlMode.fromKey(map["accessControlMode"] as? String),
                 accessControlPackages = pkgs,
                 systemProxy = map["systemProxy"] as? Boolean ?: false,
                 port = (map["port"] as? Number)?.toInt()?.coerceIn(1, 65535) ?: 17890,
+                congestionController = (map["congestionController"] as? String)?.lowercase()?.takeIf {
+                    it in VALID_CC
+                } ?: "cubic",
             )
         }
 
@@ -76,17 +88,20 @@ data class VpnOptions(
                     if (s.isNotEmpty()) add(s)
                 }
             }
+            val parsedStack = obj.optString("stack", "mips").lowercase()
+            val parsedCc = obj.optString("congestionController", "cubic").lowercase()
             return VpnOptions(
                 ipv6 = obj.optBoolean("ipv6", false),
                 dnsHijacking = obj.optBoolean("dnsHijacking", true),
                 allowBypass = obj.optBoolean("allowBypass", true),
                 bypassPrivateRoutes = obj.optBoolean("bypassPrivateRoutes", true),
                 mtu = obj.optInt("mtu", 9000).coerceIn(1280, 9000),
-                stack = obj.optString("stack", "gvisor"),
+                stack = if (parsedStack in VALID_STACKS) parsedStack else "mips",
                 accessControlMode = VpnAccessControlMode.fromKey(obj.optString("accessControlMode")),
                 accessControlPackages = pkgs,
                 systemProxy = obj.optBoolean("systemProxy", false),
                 port = obj.optInt("port", 17890).coerceIn(1, 65535),
+                congestionController = if (parsedCc in VALID_CC) parsedCc else "cubic",
             )
         }
     }
@@ -102,6 +117,7 @@ data class VpnOptions(
         put("accessControlPackages", JSONArray(accessControlPackages))
         put("systemProxy", systemProxy)
         put("port", port)
+        put("congestionController", congestionController)
     }.toString()
 }
 

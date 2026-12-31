@@ -124,14 +124,44 @@ class FileRuntimeSessionStore implements RuntimeSessionStore {
     if (Platform.isWindows && appData != null && appData.isNotEmpty) {
       return File('$appData\\Meridian\\runtime_session.json');
     }
+    if (Platform.isAndroid) {
+      final sep = Platform.pathSeparator;
+      return File(
+        '${Directory.systemTemp.parent.path}${sep}no_backup${sep}meridian_runtime_session.json',
+      );
+    }
     return File('${Directory.systemTemp.path}/meridian_runtime_session.json');
+  }
+
+  File? _resolveLegacyAndroidFile() {
+    if (!Platform.isAndroid || fileOverride != null) return null;
+    final sep = Platform.pathSeparator;
+    return File('${Directory.systemTemp.path}${sep}meridian_runtime_session.json');
   }
 
   @override
   Future<PersistedSessionState> load() async {
     try {
       final f = _resolveFile();
-      if (!await f.exists()) return const PersistedSessionState();
+      if (!await f.exists()) {
+        final legacy = _resolveLegacyAndroidFile();
+        if (legacy != null && await legacy.exists()) {
+          try {
+            await f.parent.create(recursive: true);
+            await legacy.copy(f.path);
+          } catch (_) {
+            final decoded = jsonDecode(await legacy.readAsString());
+            if (decoded is Map) {
+              return PersistedSessionState.fromJson(
+                Map<String, dynamic>.from(decoded),
+              );
+            }
+            return const PersistedSessionState();
+          }
+        } else {
+          return const PersistedSessionState();
+        }
+      }
       final decoded = jsonDecode(await f.readAsString());
       if (decoded is Map) {
         return PersistedSessionState.fromJson(

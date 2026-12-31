@@ -222,6 +222,7 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                 describeHome(v, android: android),
                 v.coreRunning,
                 accessBusy(v),
+                v.outboundMode,
                 v.selectedGroupName,
                 v.selectedNodeName,
                 v.nodeDelays[v.selectedNodeName],
@@ -485,11 +486,22 @@ class _RealHomeScreenState extends State<RealHomeScreen>
     final flag = selected != null && selected.name == s.selectedNodeName
         ? NodeFlagInfo.fromNode(selected)
         : NodeFlagInfo.fromName(s.selectedNodeName);
+    final isDirectSelection =
+        s.outboundMode == MihomoMode.direct ||
+        s.selectedNodeName.trim().toUpperCase() == 'DIRECT';
+    final displayNodeLabel = isDirectSelection
+        ? '直连（DIRECT）'
+        : flag.displayName(s.selectedNodeName);
     final showStart =
         !android && !s.coreRunning && !core.isPlatformUnimplemented;
     final canPick =
         s.coreRunning &&
-        s.groups.any((g) => !g.hidden || g.name == s.selectedGroupName);
+        s.groups.any(
+          (g) =>
+              !g.hidden ||
+              g.name == s.selectedGroupName ||
+              (s.outboundMode == MihomoMode.global && g.name == 'GLOBAL'),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -555,10 +567,18 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Row(
                     children: [
-                      if (s.coreRunning && s.selectedNodeName.isNotEmpty)
+                      if (s.coreRunning &&
+                          s.selectedNodeName.isNotEmpty &&
+                          !isDirectSelection)
                         NodeFlag(info: flag, width: 20)
                       else
-                        Icon(Icons.hub_outlined, color: c.inkMuted, size: 20),
+                        Icon(
+                          isDirectSelection
+                              ? Icons.near_me_outlined
+                              : Icons.hub_outlined,
+                          color: c.inkMuted,
+                          size: 20,
+                        ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -566,13 +586,15 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              '当前节点',
+                              s.outboundMode == MihomoMode.global
+                                  ? '当前节点（全局 · GLOBAL）'
+                                  : '当前节点',
                               style: TextStyle(fontSize: 12, color: c.inkMuted),
                             ),
                             const SizedBox(height: 3),
                             EmojiText(
                               s.coreRunning && s.selectedNodeName.isNotEmpty
-                                  ? flag.displayName(s.selectedNodeName)
+                                  ? displayNodeLabel
                                   : !s.coreRunning &&
                                         s.activeSubscription != null
                                   ? '启动后加载节点'
@@ -600,7 +622,7 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                 ),
               ),
             ),
-            if (canPick && s.selectedNodeName.isNotEmpty)
+            if (canPick && s.selectedNodeName.isNotEmpty && !isDirectSelection)
               TextButton.icon(
                 onPressed: busy || delay?.state == ProxyDelayState.testing
                     ? null
@@ -614,6 +636,10 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                       ? '${delay!.delayMs} ms'
                       : delay?.state == ProxyDelayState.testing
                       ? '测速中'
+                      : delay?.state == ProxyDelayState.timeout
+                      ? '超时'
+                      : delay?.state == ProxyDelayState.failed
+                      ? '失败'
                       : '测速',
                 ),
               ),

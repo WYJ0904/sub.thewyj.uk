@@ -60,6 +60,18 @@ object AndroidNetworkObserver {
     @Volatile
     private var started = false
 
+    @Volatile
+    private var allowIpv6Dns = false
+
+    fun setAllowIpv6Dns(allow: Boolean) {
+        if (allowIpv6Dns != allow) {
+            allowIpv6Dns = allow
+            if (started) {
+                handler.post { evaluatePreferredNetwork(forceDnsSync = true) }
+            }
+        }
+    }
+
     private val handler by lazy {
         Handler(HandlerThread("MeridianNetObserver").apply { start() }.looper)
     }
@@ -212,7 +224,7 @@ object AndroidNetworkObserver {
         } catch (_: Throwable) {
             null
         }
-        return when {
+        val basePriority = when {
             caps == null -> 100
             caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> 90
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 0
@@ -224,7 +236,15 @@ object AndroidNetworkObserver {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_SATELLITE) -> 5
             else -> 20
-        } + entry.value.priorityPenalty
+        }
+        val unvalidatedPenalty = if (
+            caps != null && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        ) {
+            50
+        } else {
+            0
+        }
+        return basePriority + unvalidatedPenalty + entry.value.priorityPenalty
     }
 
     private fun transportLabel(network: Network?): String {
@@ -292,7 +312,16 @@ object AndroidNetworkObserver {
     }
 
     private fun InetAddress.asSocketAddressTextOrNull(port: Int): String? = when (this) {
-        is Inet6Address -> hostAddress?.let { "[$it]:$port" }
+        is Inet6Address -> {
+            if (!allowIpv6Dns || isLinkLocalAddress) {
+                null
+            } else {
+                val raw = hostAddress ?: return null
+                // Strip any interface zone suffix that Mihomo's DNS client cannot dial.
+                val clean = raw.substringBefore('%')
+                "[$clean]:$port"
+            }
+        }
         is Inet4Address -> hostAddress?.let { "$it:$port" }
         else -> null
     }

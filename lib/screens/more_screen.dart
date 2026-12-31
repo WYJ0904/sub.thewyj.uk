@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/app_update_prompt.dart';
 import '../widgets/context_help.dart';
 import '../models/app_state.dart';
 import '../models/mock_data.dart';
@@ -41,16 +42,16 @@ class MoreScreen extends StatelessWidget {
       String detail,
       NavTab? tab, {
       bool hasCount = false,
+      String? actionId,
+      VoidCallback? onAction,
     }) {
       return Material(
         color: Colors.transparent,
         child: InkWell(
-          key: ValueKey('more-${tab?.name ?? "debug"}'),
+          key: ValueKey('more-${tab?.name ?? actionId}'),
           hoverColor: Colors.transparent,
           borderRadius: BorderRadius.circular(6),
-          onTap: tab == null
-              ? () => showDebugPanel(context, state)
-              : () => navigate(tab),
+          onTap: tab == null ? onAction : () => navigate(tab),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 5),
             child: Row(
@@ -230,7 +231,18 @@ class MoreScreen extends StatelessWidget {
               state.isRealMode ? '运行诊断' : '开发调试面板',
               state.isRealMode ? '查看当前代理状态和出口验证结果' : '在模拟环境中检查交互状态与动效',
               null,
+              actionId: 'debug',
+              onAction: () => showDebugPanel(context, state),
             ),
+            if (state.appUpdateService != null)
+              row(
+                Icons.refresh,
+                '检查更新',
+                '',
+                null,
+                actionId: 'check-update',
+                onAction: () => AppUpdateHost.check(context),
+              ),
           ],
         ),
       ),

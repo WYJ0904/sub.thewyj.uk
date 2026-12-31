@@ -13,6 +13,7 @@ import 'models/ui_preferences.dart';
 import 'shell/app_shell.dart';
 import 'task13/bridge.dart';
 import 'theme/meridian_theme.dart';
+import 'widgets/app_update_prompt.dart';
 import 'widgets/ui_slice.dart';
 
 ThemeMode _parseThemeMode(String raw) => switch (raw.toLowerCase()) {
@@ -230,9 +231,12 @@ class _TheWyjPrototypeAppState extends State<TheWyjPrototypeApp> {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          home: AppShell(
+          home: AppUpdateHost(
             state: widget.state,
-            openDebugOnStart: widget.openDebugOnStart,
+            child: AppShell(
+              state: widget.state,
+              openDebugOnStart: widget.openDebugOnStart,
+            ),
           ),
         );
       },

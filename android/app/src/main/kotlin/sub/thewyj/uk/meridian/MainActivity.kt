@@ -50,6 +50,7 @@ class MainActivity : FlutterActivity() {
     private val coreBridgeChannelName = "sub.thewyj.uk.meridian/core_bridge"
     private val coreEventsChannelName = "sub.thewyj.uk.meridian/core_events"
     private val platformIoChannelName = "sub.thewyj.uk.meridian/platform_io"
+    private val appUpdateChannelName = "sub.thewyj.uk.meridian/app_update"
     private val prefsName = "meridian_ui_prefs"
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -509,6 +510,51 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                         } catch (_: Throwable) {
                             result.success(false)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, appUpdateChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAppInfo" -> ioPool.execute {
+                        val info = MeridianUpdateBridge.getAppInfo(applicationContext)
+                        mainHandler.post { result.success(info) }
+                    }
+                    "canRequestPackageInstalls" -> {
+                        result.success(MeridianUpdateBridge.canRequestPackageInstalls(applicationContext))
+                    }
+                    "openUnknownSourcesSettings" -> {
+                        result.success(MeridianUpdateBridge.openUnknownSourcesSettings(this))
+                    }
+                    "verifyApk" -> {
+                        val apkPath = call.argument<String>("apkPath").orEmpty()
+                        val expectedPkg = call.argument<String>("expectedPackageName").orEmpty()
+                        val minVersionCode = (call.argument<Number>("minVersionCode"))?.toLong() ?: 0L
+                        val expectedCert = call.argument<String>("expectedCertSha256").orEmpty()
+                        val expectedArch = call.argument<String>("expectedArch").orEmpty()
+                        ioPool.execute {
+                            val res = MeridianUpdateBridge.verifyApk(
+                                context = applicationContext,
+                                apkPath = apkPath,
+                                expectedPackageName = expectedPkg,
+                                minVersionCode = minVersionCode,
+                                expectedCertSha256 = expectedCert,
+                                expectedArch = expectedArch,
+                            )
+                            mainHandler.post { result.success(res) }
+                        }
+                    }
+                    "installApk" -> {
+                        val apkPath = call.argument<String>("apkPath").orEmpty()
+                        ioPool.execute {
+                            val res = MeridianUpdateBridge.installApk(
+                                context = applicationContext,
+                                apkPath = apkPath,
+                            )
+                            mainHandler.post { result.success(res) }
                         }
                     }
                     else -> result.notImplemented()

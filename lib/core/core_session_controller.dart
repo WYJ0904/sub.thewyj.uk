@@ -355,6 +355,9 @@ class CoreSessionController extends ChangeNotifier {
 
     if (loaded.selectedGroupName.isNotEmpty) {
       _selectedGroupName = loaded.selectedGroupName;
+      if (loaded.selectedGroupName != 'GLOBAL') {
+        _lastRuleGroupName = loaded.selectedGroupName;
+      }
     }
     if (loaded.tunConfig != null) {
       tunManager.updateConfig(loaded.tunConfig!);
@@ -363,12 +366,15 @@ class CoreSessionController extends ChangeNotifier {
   }
 
   Future<void> _persistSession({bool? wasCoreRunning}) async {
+    final persistedRuleGroup = _lastRuleGroupName.isNotEmpty
+        ? _lastRuleGroupName
+        : (_selectedGroupName == 'GLOBAL' ? '' : _selectedGroupName);
     final next = _persistedSession.copyWith(
       activeProfileId: _activeProfileId.isNotEmpty
           ? _activeProfileId
           : _persistedSession.activeProfileId,
       outboundMode: _mode,
-      selectedGroupName: _selectedGroupName,
+      selectedGroupName: persistedRuleGroup,
       wasCoreRunning: wasCoreRunning ?? backend.isRunning,
       sysProxyWasEnabledByUs: systemProxy.appliedByUs,
       tunConfig: tunManager.config,
@@ -387,10 +393,13 @@ class CoreSessionController extends ChangeNotifier {
     final curProfileMap = Map<String, String>.from(nextAll[pidKey] ?? const {});
     curProfileMap[groupName] = proxyName;
     nextAll[pidKey] = curProfileMap;
+    final persistedRuleGroup = groupName != 'GLOBAL'
+        ? groupName
+        : _lastRuleGroupName;
     _persistedSession = _persistedSession.copyWith(
       activeProfileId: _activeProfileId,
       outboundMode: _mode,
-      selectedGroupName: groupName,
+      selectedGroupName: persistedRuleGroup,
       selectedMapByProfile: nextAll,
       wasCoreRunning: backend.isRunning,
       sysProxyWasEnabledByUs: systemProxy.appliedByUs,
@@ -1825,8 +1834,67 @@ class CoreSessionController extends ChangeNotifier {
   String _selectedGroupName = '';
   String get selectedGroupName => _selectedGroupName;
 
+  String _lastRuleGroupName = '';
+
   String _selectedNodeName = '';
   String get selectedNodeName => _selectedNodeName;
+
+  /// Aligns `_selectedGroupName` and `_selectedNodeName` strictly with the
+  /// active outbound mode and the live core proxy snapshot:
+  /// - `global`: ALWAYS binds to `GLOBAL` and its real `now` value (including `DIRECT`).
+  /// - `rule`: ALWAYS binds to the active subscription rule group (never `GLOBAL`).
+  /// - `direct`: keeps `_lastRuleGroupName` intact and reports `DIRECT`.
+  void _syncSelectionForCurrentMode() {
+    if (_proxies.items.isEmpty) return;
+    switch (_mode) {
+      case MihomoMode.global:
+        final globalGroup = _proxies['GLOBAL'];
+        if (globalGroup != null) {
+          if (_selectedGroupName.isNotEmpty && _selectedGroupName != 'GLOBAL') {
+            _lastRuleGroupName = _selectedGroupName;
+          }
+          _selectedGroupName = 'GLOBAL';
+          _selectedNodeName = globalGroup.now;
+        }
+      case MihomoMode.rule:
+        final visibleNonGlobal = _proxies.visibleGroups
+            .where((g) => g.name != 'GLOBAL')
+            .toList(growable: false);
+        final allNonGlobal = _proxies.allGroups
+            .where((g) => g.name != 'GLOBAL')
+            .toList(growable: false);
+        CoreProxyItem? target;
+        if (_lastRuleGroupName.isNotEmpty &&
+            _lastRuleGroupName != 'GLOBAL' &&
+            _proxies[_lastRuleGroupName] != null) {
+          target = _proxies[_lastRuleGroupName];
+        } else if (_selectedGroupName.isNotEmpty &&
+            _selectedGroupName != 'GLOBAL' &&
+            _proxies[_selectedGroupName] != null) {
+          target = _proxies[_selectedGroupName];
+        } else if (visibleNonGlobal.isNotEmpty) {
+          target = visibleNonGlobal.first;
+        } else if (allNonGlobal.isNotEmpty) {
+          target = allNonGlobal.first;
+        } else if (_proxies.visibleGroups.isNotEmpty) {
+          target = _proxies.visibleGroups.first;
+        } else if (_proxies.allGroups.isNotEmpty) {
+          target = _proxies.allGroups.first;
+        }
+        if (target != null) {
+          if (target.name != 'GLOBAL') {
+            _lastRuleGroupName = target.name;
+          }
+          _selectedGroupName = target.name;
+          _selectedNodeName = target.now;
+        }
+      case MihomoMode.direct:
+        if (_selectedGroupName.isNotEmpty && _selectedGroupName != 'GLOBAL') {
+          _lastRuleGroupName = _selectedGroupName;
+        }
+        _selectedNodeName = 'DIRECT';
+    }
+  }
 
   List<CoreRuleItem> _rules = const [];
   List<CoreRuleItem> get rules => _buildEnrichedRules();
@@ -2562,7 +2630,13 @@ class CoreSessionController extends ChangeNotifier {
   /// Switches real Mihomo outbound mode (`rule` / `global` / `direct`) and
   /// re-verifies the actual outbound exit path.
   Future<bool> setOutboundMode(MihomoMode nextMode) async {
+    if (_mode == MihomoMode.rule &&
+        _selectedGroupName.isNotEmpty &&
+        _selectedGroupName != 'GLOBAL') {
+      _lastRuleGroupName = _selectedGroupName;
+    }
     _mode = nextMode;
+    _syncSelectionForCurrentMode();
     stateMachine.dispatch(OutboundModeChangedEvent(_toGlobeMode(nextMode)));
     unawaited(_persistSession());
     _safeNotify();
@@ -2630,24 +2704,35 @@ class CoreSessionController extends ChangeNotifier {
     }
 
     _lastError = '';
-    _selectedGroupName = groupName;
-    _selectedNodeName = proxyName;
-    _phase = RealConnectionPhase.switching;
+    if (groupName != 'GLOBAL') {
+      _lastRuleGroupName = groupName;
+    }
+    final affectsActiveHome = switch (_mode) {
+      MihomoMode.global => groupName == 'GLOBAL',
+      MihomoMode.rule => groupName != 'GLOBAL',
+      MihomoMode.direct => false,
+    };
+    if (affectsActiveHome) {
+      _selectedGroupName = groupName;
+      _selectedNodeName = proxyName;
+      _phase = RealConnectionPhase.switching;
+    }
 
-    final txId = stateMachine.issueTxId();
-    final gen = ++_probeGeneration;
-    _activeProbeTarget = groupName;
-
-    // Immediately show switching/probing while keeping the last verified flag!
-    stateMachine.dispatch(
-      ExitProbeStartedEvent(
-        txId: txId,
-        groupName: groupName,
-        nodeName: proxyName,
-        outboundMode: _toGlobeMode(_mode),
-        reason: '正在切换并验证出口…',
-      ),
-    );
+    final txId = affectsActiveHome ? stateMachine.issueTxId() : 0;
+    final gen = affectsActiveHome ? ++_probeGeneration : _probeGeneration;
+    if (affectsActiveHome) {
+      _activeProbeTarget = groupName;
+      // Immediately show switching/probing while keeping the last verified flag!
+      stateMachine.dispatch(
+        ExitProbeStartedEvent(
+          txId: txId,
+          groupName: groupName,
+          nodeName: proxyName,
+          outboundMode: _toGlobeMode(_mode),
+          reason: '正在切换并验证出口…',
+        ),
+      );
+    }
     _safeNotify();
 
     try {
@@ -2655,7 +2740,7 @@ class CoreSessionController extends ChangeNotifier {
         groupName: groupName,
         proxyName: proxyName,
       );
-      if (_disposed || gen != _probeGeneration) {
+      if (affectsActiveHome && (_disposed || gen != _probeGeneration)) {
         if (!_disposed) {
           stateMachine.dispatch(
             ExitProbeCancelledEvent(txId: txId, reason: '已被新切换覆盖'),
@@ -2665,12 +2750,14 @@ class CoreSessionController extends ChangeNotifier {
       }
 
       if (changed) {
-        telemetry.onNodeSwitched();
-        await _applyConnectionSwitchPolicy();
+        if (affectsActiveHome) {
+          telemetry.onNodeSwitched();
+          await _applyConnectionSwitchPolicy();
+        }
       }
       _recordSelectionInSession(groupName, proxyName);
-      if (_disposed || gen != _probeGeneration) {
-        if (!_disposed) {
+      if (_disposed || (affectsActiveHome && gen != _probeGeneration)) {
+        if (affectsActiveHome && !_disposed) {
           stateMachine.dispatch(
             ExitProbeCancelledEvent(txId: txId, reason: '已被新切换覆盖'),
           );
@@ -2679,6 +2766,10 @@ class CoreSessionController extends ChangeNotifier {
       }
 
       await refreshProxies();
+      if (!affectsActiveHome) {
+        // Group updated in core & saved separately; keep current mode's Home state truthful.
+        return true;
+      }
       if (_disposed || gen != _probeGeneration) {
         if (!_disposed) {
           stateMachine.dispatch(
@@ -2700,12 +2791,15 @@ class CoreSessionController extends ChangeNotifier {
       );
       return _phase == RealConnectionPhase.verified;
     } catch (e) {
-      if (gen == _probeGeneration && !_disposed) {
+      if (affectsActiveHome && gen == _probeGeneration && !_disposed) {
         _lastError = e.toString();
         _phase = RealConnectionPhase.failed;
         stateMachine.dispatch(
           ExitProbeFailedEvent(txId: txId, reason: '切换节点失败：$e'),
         );
+        _safeNotify();
+      } else if (!_disposed) {
+        _lastError = e.toString();
         _safeNotify();
       }
       return false;
@@ -2732,6 +2826,9 @@ class CoreSessionController extends ChangeNotifier {
   /// Selects which proxy group the home flag globe tracks in Rule mode and
   /// verifies its actual exit path.
   Future<void> focusGroup(String groupName) async {
+    if (groupName != 'GLOBAL') {
+      _lastRuleGroupName = groupName;
+    }
     _selectedGroupName = groupName;
     final grp = _proxies[groupName];
     if (grp != null && grp.now.isNotEmpty) {
@@ -3373,21 +3470,7 @@ class CoreSessionController extends ChangeNotifier {
     try {
       final snap = await backend.listProxies();
       _proxies = snap;
-      final visible = snap.visibleGroups;
-      if (_selectedGroupName.isEmpty || snap[_selectedGroupName] == null) {
-        final pick = visible.isNotEmpty
-            ? visible.first
-            : (snap.allGroups.isNotEmpty ? snap.allGroups.first : null);
-        if (pick != null) {
-          _selectedGroupName = pick.name;
-          _selectedNodeName = pick.now;
-        }
-      } else {
-        final cur = snap[_selectedGroupName];
-        if (cur != null && cur.now.isNotEmpty) {
-          _selectedNodeName = cur.now;
-        }
-      }
+      _syncSelectionForCurrentMode();
       _stateRevision++;
       unawaited(_warmSelectedLeafNodeIds());
       if (notify) _safeNotify();

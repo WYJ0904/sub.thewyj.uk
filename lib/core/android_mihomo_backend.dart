@@ -44,6 +44,18 @@ String ensureAndroidRuntimeDns(String rawYaml) {
     'ipv6': true,
     'enhanced-mode': 'fake-ip',
     'fake-ip-range': '198.18.0.1/16',
+    'fake-ip-filter': [
+      '*.lan',
+      '*.local',
+      'localhost.ptlogin2.qq.com',
+      '+.msftconnecttest.com',
+      '+.msftncsi.com',
+      'time.*.com',
+      'ntp.*.com',
+      '+.ntp.org.cn',
+      'connectivitycheck.gstatic.com',
+      '+.connectivitycheck.android.com',
+    ],
     'default-nameserver': ['223.5.5.5', '119.29.29.29'],
     'nameserver': [
       'https://dns.alidns.com/dns-query',
@@ -55,6 +67,11 @@ String ensureAndroidRuntimeDns(String rawYaml) {
       'https://1.1.1.1/dns-query',
       'https://8.8.8.8/dns-query',
     ],
+    'fallback-filter': {
+      'geoip': true,
+      'geoip-code': 'CN',
+      'ipcidr': ['240.0.0.0/4', '0.0.0.0/32'],
+    },
   };
 
   try {
@@ -99,6 +116,17 @@ dns:
   ipv6: true
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+    - localhost.ptlogin2.qq.com
+    - +.msftconnecttest.com
+    - +.msftncsi.com
+    - time.*.com
+    - ntp.*.com
+    - +.ntp.org.cn
+    - connectivitycheck.gstatic.com
+    - +.connectivitycheck.android.com
   default-nameserver:
     - 223.5.5.5
     - 119.29.29.29
@@ -113,6 +141,12 @@ dns:
   fallback:
     - https://1.1.1.1/dns-query
     - https://8.8.8.8/dns-query
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+      - 240.0.0.0/4
+      - 0.0.0.0/32
 ''';
   if (RegExp(r'^\s*dns\s*:', multiLine: true).hasMatch(result)) {
     return result;
@@ -154,7 +188,8 @@ class AndroidVpnConfig {
     this.allowBypass = true,
     this.bypassPrivateRoutes = true,
     this.mtu = 9000,
-    this.stack = 'gvisor',
+    this.stack = 'mips',
+    this.congestionController = 'cubic',
     this.accessControlMode = AndroidAccessControlMode.all,
     this.accessControlPackages = const {},
     this.systemProxy = false,
@@ -166,6 +201,7 @@ class AndroidVpnConfig {
   final bool bypassPrivateRoutes;
   final int mtu;
   final String stack;
+  final String congestionController;
   final AndroidAccessControlMode accessControlMode;
   final Set<String> accessControlPackages;
   final bool systemProxy;
@@ -177,6 +213,7 @@ class AndroidVpnConfig {
     bool? bypassPrivateRoutes,
     int? mtu,
     String? stack,
+    String? congestionController,
     AndroidAccessControlMode? accessControlMode,
     Set<String>? accessControlPackages,
     bool? systemProxy,
@@ -188,6 +225,7 @@ class AndroidVpnConfig {
       bypassPrivateRoutes: bypassPrivateRoutes ?? this.bypassPrivateRoutes,
       mtu: (mtu ?? this.mtu).clamp(1280, 9000),
       stack: stack ?? this.stack,
+      congestionController: congestionController ?? this.congestionController,
       accessControlMode: accessControlMode ?? this.accessControlMode,
       accessControlPackages:
           accessControlPackages ?? this.accessControlPackages,
@@ -202,6 +240,7 @@ class AndroidVpnConfig {
     'bypassPrivateRoutes': bypassPrivateRoutes,
     'mtu': mtu,
     'stack': stack,
+    'congestionController': congestionController,
     'accessControlMode': accessControlMode.key,
     'accessControlPackages': accessControlPackages.toList()..sort(),
     'systemProxy': systemProxy,
@@ -941,20 +980,34 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
 
   @override
   Future<CoreTraffic> currentTraffic({bool onlyProxy = false}) async {
-    final raw = await bridge.invokeMethod<String>('getTraffic', {
-      'onlyProxy': onlyProxy,
-    });
-    if (raw == null || raw.isEmpty) return CoreTraffic.zero;
-    return CoreTraffic.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    try {
+      final raw = await bridge.invokeMethod<String>('getTraffic', {
+        'onlyProxy': onlyProxy,
+      });
+      if (raw == null || raw.isEmpty) return CoreTraffic.zero;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return CoreTraffic.zero;
+      return CoreTraffic.fromJson(decoded);
+    } catch (e) {
+      _emitLog('warning', '读取实时流量失败：${e.runtimeType}');
+      return CoreTraffic.zero;
+    }
   }
 
   @override
   Future<CoreTraffic> totalTraffic({bool onlyProxy = false}) async {
-    final raw = await bridge.invokeMethod<String>('getTotalTraffic', {
-      'onlyProxy': onlyProxy,
-    });
-    if (raw == null || raw.isEmpty) return CoreTraffic.zero;
-    return CoreTraffic.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    try {
+      final raw = await bridge.invokeMethod<String>('getTotalTraffic', {
+        'onlyProxy': onlyProxy,
+      });
+      if (raw == null || raw.isEmpty) return CoreTraffic.zero;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return CoreTraffic.zero;
+      return CoreTraffic.fromJson(decoded);
+    } catch (e) {
+      _emitLog('warning', '读取累计流量失败：${e.runtimeType}');
+      return CoreTraffic.zero;
+    }
   }
 
   @override

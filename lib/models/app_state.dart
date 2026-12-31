@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_update_models.dart';
+import '../core/app_update_service.dart';
 import '../core/core_session_controller.dart';
 import '../core/mihomo_backend.dart';
 import '../core/mihomo_models.dart';
@@ -72,6 +74,33 @@ class PrototypeState extends ChangeNotifier {
           );
       this.profileManager!.coreSession = coreSession;
       coreSession!.addListener(_onCoreSessionChanged);
+      appUpdateService = AppUpdateService(
+        currentVersion: const SemanticAppVersion(
+          major: 1,
+          minor: 0,
+          patch: 1,
+          buildNumber: 20001,
+        ),
+        beforeInstallReleaseTakeover: () async {
+          final cs = coreSession;
+          if (cs == null) return;
+          if (Platform.isAndroid && cs.androidBackend?.isVpnRunning == true) {
+            await cs.disableAndroidVpn();
+          }
+          if (Platform.isWindows) {
+            if (cs.systemProxy.appliedByUs) {
+              await cs.toggleSystemProxy();
+            }
+            if (cs.tunManager.isEnabled) {
+              await cs.toggleTun(autoElevate: false);
+            }
+          }
+          if (cs.backend.isRunning) {
+            await cs.stopCore(reprobeDirectAfterStop: false);
+          }
+        },
+      );
+      unawaited(appUpdateService!.checkOnColdStart());
       _ticker = null;
       return;
     }
@@ -138,6 +167,10 @@ class PrototypeState extends ChangeNotifier {
       }
       return r'C:\dev\meridian-runtime';
     }
+    if (Platform.isAndroid) {
+      final sep = Platform.pathSeparator;
+      return '${Directory.systemTemp.parent.path}${sep}no_backup${sep}meridian-runtime';
+    }
     return '${Directory.systemTemp.path}/meridian-runtime';
   }
 
@@ -147,6 +180,7 @@ class PrototypeState extends ChangeNotifier {
 
   CoreSessionController? coreSession;
   ProfileManager? profileManager;
+  AppUpdateService? appUpdateService;
 
   late final FlagGlobeStateMachine globeStateMachine;
   Timer? _ticker;
@@ -911,6 +945,7 @@ class PrototypeState extends ChangeNotifier {
   void dispose() {
     _ticker?.cancel();
     _cancelAllSimTimers();
+    appUpdateService?.dispose();
     profileManager?.dispose();
     if (coreSession != null) {
       coreSession!.removeListener(_onCoreSessionChanged);

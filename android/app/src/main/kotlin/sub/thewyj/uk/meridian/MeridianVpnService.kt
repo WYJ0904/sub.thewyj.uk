@@ -44,7 +44,37 @@ class MeridianVpnService : VpnService() {
         private const val IPV6_PREFIX = 126
         private const val IPV6_DNS = "fdfe:dcba:9876::2"
         private const val PREFS_VPN = "meridian_vpn_state"
+        private const val PREFS_UI = "meridian_ui_prefs"
         private const val KEY_LAST_OPTIONS = "last_options_json"
+        private const val KEY_SPEED_NOTIFICATION = "speed_notification"
+
+        private val HTTP_PROXY_LOCAL_BYPASS = listOf(
+            "localhost",
+            "*.local",
+            "127.*",
+            "10.*",
+            "172.16.*",
+            "172.17.*",
+            "172.18.*",
+            "172.19.*",
+            "172.2*",
+            "172.30.*",
+            "172.31.*",
+            "192.168.*",
+        )
+
+        // Exclude ULA (fc00::/7), link-local (fe80::/10), and multicast (ff00::/8)
+        // when bypassing private routes with IPv6 enabled (matches CMFA).
+        private val PUBLIC_IPV6_ROUTES = listOf(
+            "::" to 1,
+            "8000::" to 2,
+            "c000::" to 3,
+            "e000::" to 4,
+            "f000::" to 5,
+            "f800::" to 6,
+            "fe00::" to 9,
+            "fec0::" to 10,
+        )
 
         // Bypass RFC1918 / loopback / link-local / multicast when enabled.
         private val PUBLIC_IPV4_ROUTES = listOf(
@@ -98,15 +128,21 @@ class MeridianVpnService : VpnService() {
 
     private val underlyingListener: (Network?, String) -> Unit = { network, label ->
         if (running) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            // Only pin underlying networks on Android 5.1-9 (SDK 22-28).
+            // On Android 10+ (incl. Android 17), ConnectivityService tracks the
+            // active default underlying network automatically; pinning manually
+            // can stall routing during Wi-Fi/cellular handovers (matches CMFA & FlClash).
+            if (Build.VERSION.SDK_INT in Build.VERSION_CODES.LOLLIPOP_MR1..Build.VERSION_CODES.P) {
+                try {
                     setUnderlyingNetworks(network?.let { arrayOf(it) })
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
             }
             Log.i(TAG, "underlying updated transport=$label hasNetwork=${network != null}")
         }
     }
+
+    private var lastUpOnlyTickCount = 0
 
     private val trafficTicker = object : Runnable {
         override fun run() {
@@ -132,6 +168,9 @@ class MeridianVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        val uiPrefs = getSharedPreferences(PREFS_UI, MODE_PRIVATE)
+        VpnRuntimeState.speedNotificationEnabled =
+            uiPrefs.getBoolean(KEY_SPEED_NOTIFICATION, VpnRuntimeState.speedNotificationEnabled)
         ensureNotificationChannel()
         registerNetworkWatcher()
     }
@@ -226,10 +265,15 @@ class MeridianVpnService : VpnService() {
 
             if (options.ipv6) {
                 builder.addAddress(IPV6_ADDR, IPV6_PREFIX)
-                builder.addRoute("::", 0)
-                routeCount++
                 if (options.bypassPrivateRoutes) {
+                    for ((addr, prefix) in PUBLIC_IPV6_ROUTES) {
+                        builder.addRoute(addr, prefix)
+                        routeCount++
+                    }
                     builder.addRoute(IPV6_DNS, 128)
+                    routeCount++
+                } else {
+                    builder.addRoute("::", 0)
                     routeCount++
                 }
                 builder.addDnsServer(IPV6_DNS)
@@ -238,8 +282,13 @@ class MeridianVpnService : VpnService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 builder.setMetered(false)
                 if (options.systemProxy) {
+                    val bypass = if (options.bypassPrivateRoutes) {
+                        HTTP_PROXY_LOCAL_BYPASS
+                    } else {
+                        emptyList()
+                    }
                     builder.setHttpProxy(
-                        ProxyInfo.buildDirectProxy("127.0.0.1", options.port),
+                        ProxyInfo.buildDirectProxy("127.0.0.1", options.port, bypass),
                     )
                 }
             }
@@ -248,7 +297,7 @@ class MeridianVpnService : VpnService() {
                 builder.allowBypass()
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            if (Build.VERSION.SDK_INT in Build.VERSION_CODES.LOLLIPOP_MR1..Build.VERSION_CODES.P) {
                 val underlying = AndroidNetworkObserver.preferredNetwork()
                 if (underlying != null) {
                     builder.setUnderlyingNetworks(arrayOf(underlying))
@@ -276,10 +325,11 @@ class MeridianVpnService : VpnService() {
                 }
             }
 
+            AndroidNetworkObserver.setAllowIpv6Dns(options.ipv6)
             AndroidNetworkObserver.syncDnsToCore()
             Log.i(
                 TAG,
-                "starting TUN stack=${options.stack} mtu=${options.mtu} ipv6=${options.ipv6} " +
+                "starting TUN stack=${options.stack} cc=${options.congestionController} mtu=${options.mtu} ipv6=${options.ipv6} " +
                     "dnsHijack=${options.dnsHijacking} bypassPrivate=${options.bypassPrivateRoutes} " +
                     "access=${options.accessControlMode.key} routes=$routeCount sysProxy=${options.systemProxy}",
             )
@@ -433,6 +483,25 @@ class MeridianVpnService : VpnService() {
             val obj = JSONObject(raw)
             val up = obj.optLong("up", 0L)
             val down = obj.optLong("down", 0L)
+            if (up > 0L && down == 0L) {
+                lastUpOnlyTickCount++
+                if (lastUpOnlyTickCount == 5 || lastUpOnlyTickCount % 20 == 0) {
+                    val tot = try {
+                        JSONObject(Core.getTotalTraffic(false))
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    Log.w(
+                        TAG,
+                        "traffic anomaly: up-only ticks=$lastUpOnlyTickCount " +
+                            "up=${up}B/s down=${down}B/s " +
+                            "totalUp=${tot?.optLong("up", -1L)} totalDown=${tot?.optLong("down", -1L)} " +
+                            "protectRefused=${protectRefusedCount.get()}",
+                    )
+                }
+            } else {
+                lastUpOnlyTickCount = 0
+            }
             "↑ ${formatBytes(up)}/s   ↓ ${formatBytes(down)}/s"
         } catch (_: Throwable) {
             "VPN 已连接"

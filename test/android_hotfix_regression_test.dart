@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:thewyj_ui_prototype/core/mihomo_models.dart';
 import 'package:thewyj_ui_prototype/core/node_exit_store.dart';
 import 'package:thewyj_ui_prototype/core/profile_manager.dart';
 import 'package:thewyj_ui_prototype/core/runtime_session_store.dart';
+import 'package:thewyj_ui_prototype/core/subscription_models.dart';
 import 'package:thewyj_ui_prototype/core/windows_desktop_bridge.dart';
 import 'package:thewyj_ui_prototype/core/windows_system_proxy.dart';
 import 'package:thewyj_ui_prototype/core/windows_tun_manager.dart';
@@ -300,9 +302,22 @@ proxies:
       expect(out, contains('223.5.5.5'));
     });
 
-    test('AndroidVpnConfig defaults to gvisor stack for reliable Android TCP TUN', () {
+    test('ensureAndroidRuntimeDns injects fake-ip-filter and fallback-filter', () {
+      const yaml = '''
+mixed-port: 17890
+mode: rule
+''';
+      final out = ensureAndroidRuntimeDns(yaml);
+      expect(out, contains('fake-ip-filter:'));
+      expect(out, contains('connectivitycheck.gstatic.com'));
+      expect(out, contains('fallback-filter:'));
+      expect(out, contains('geoip-code: CN'));
+    });
+
+    test('AndroidVpnConfig defaults to mips (mipstack) stack matching CMFA/FlClash', () {
       const cfg = AndroidVpnConfig();
-      expect(cfg.stack, equals('gvisor'));
+      expect(cfg.stack, equals('mips'));
+      expect(cfg.congestionController, equals('cubic'));
     });
   });
 
@@ -714,6 +729,157 @@ proxies:
       expect(o2.verifiedExit?.countryCode, 'US');
       expect(NodeFlagInfo.fromNode(o2).source, NodeFlagSource.verified);
       expect(g2.nodes.firstWhere((n) => n.name == 'Other').verifiedExit, isNull);
+    });
+  });
+
+  group('Subscription persistence migration and runtime reconciliation', () {
+    test('migrates legacy cache profiles into no_backup even when target profiles.json is empty', () async {
+      final root = await Directory.systemTemp.createTemp('meridian_sub_migrate_');
+      addTearDown(() async {
+        if (root.existsSync()) await root.delete(recursive: true);
+      });
+      final legacyDir = Directory('${root.path}/cache/thewyj-task09-data');
+      final legacyProfilesDir = Directory('${legacyDir.path}/profiles');
+      await legacyProfilesDir.create(recursive: true);
+      final targetDir = Directory('${root.path}/no_backup/thewyj-task09-data');
+      await targetDir.create(recursive: true);
+
+      final legacyYaml = File('${legacyProfilesDir.path}/sub_legacy1.yaml');
+      await legacyYaml.writeAsString(
+        'mixed-port: 17890\nproxies:\n  - name: NodeA\n    type: ss\n    server: 1.2.3.4\n    port: 443\n    cipher: aes-128-gcm\n    password: pass\n',
+        flush: true,
+      );
+      await File('${legacyDir.path}/profiles.json').writeAsString(
+        jsonEncode({
+          'activeProfileId': 'sub_legacy1',
+          'profiles': [
+            {
+              'id': 'sub_legacy1',
+              'name': 'Legacy Sub',
+              'sourceType': 'remoteUrl',
+              'url': 'https://example.com/sub.yaml',
+              'cachedYamlPath': legacyYaml.path,
+            },
+          ],
+        }),
+        flush: true,
+      );
+      // Simulate an empty target profiles.json created before migration.
+      await File('${targetDir.path}/profiles.json').writeAsString(
+        jsonEncode({'activeProfileId': '', 'profiles': []}),
+        flush: true,
+      );
+
+      final pm = ProfileManager(
+        storageDir: targetDir.path,
+        legacyStorageDir: legacyDir.path,
+        runtimeConfigPath: '',
+        enableAutoUpdateTimer: false,
+      );
+      addTearDown(pm.dispose);
+      await pm.initialize();
+
+      expect(pm.profiles.length, 1);
+      expect(pm.profiles.first.id, 'sub_legacy1');
+      expect(pm.profiles.first.name, 'Legacy Sub');
+      expect(pm.activeProfileId, 'sub_legacy1');
+      expect(pm.profiles.first.cachedYamlPath, contains('no_backup'));
+      expect(File(pm.profiles.first.cachedYamlPath).existsSync(), isTrue);
+      // Legacy directory must remain untouched (non-destructive migration).
+      expect(legacyYaml.existsSync(), isTrue);
+    });
+
+    test('keeps remote subscription entry when cached YAML file is missing', () async {
+      final root = await Directory.systemTemp.createTemp('meridian_sub_keep_');
+      addTearDown(() async {
+        if (root.existsSync()) await root.delete(recursive: true);
+      });
+      final targetDir = Directory('${root.path}/no_backup/thewyj-task09-data');
+      await targetDir.create(recursive: true);
+      await File('${targetDir.path}/profiles.json').writeAsString(
+        jsonEncode({
+          'activeProfileId': '',
+          'profiles': [
+            {
+              'id': 'sub_missing_yaml',
+              'name': 'Cloud Sub',
+              'sourceType': 'remoteUrl',
+              'url': 'https://example.com/cloud.yaml',
+              'cachedYamlPath': '/old/cache/profiles/sub_missing_yaml.yaml',
+            },
+          ],
+        }),
+        flush: true,
+      );
+
+      final pm = ProfileManager(
+        storageDir: targetDir.path,
+        legacyStorageDir: '',
+        runtimeConfigPath: '',
+        enableAutoUpdateTimer: false,
+      );
+      addTearDown(pm.dispose);
+      await pm.initialize();
+
+      expect(pm.profiles.length, 1);
+      expect(pm.profiles.first.id, 'sub_missing_yaml');
+      expect(pm.activeProfileId, 'sub_missing_yaml');
+      expect(pm.profiles.first.isRemote, isTrue);
+      expect(pm.profiles.first.lastError, isNotEmpty);
+    });
+
+    test('reconciles orphan mihomo_home/config.yaml as localFile without fabricating URL', () async {
+      final root = await Directory.systemTemp.createTemp('meridian_sub_reconcile_');
+      addTearDown(() async {
+        if (root.existsSync()) await root.delete(recursive: true);
+      });
+      final targetDir = Directory('${root.path}/no_backup/thewyj-task09-data');
+      final runtimeFile = File('${root.path}/files/mihomo_home/config.yaml');
+      await runtimeFile.parent.create(recursive: true);
+      await runtimeFile.writeAsString(
+        'mixed-port: 17890\nproxies:\n  - name: Oregon\n    type: ss\n    server: 198.51.100.10\n    port: 443\n    cipher: aes-128-gcm\n    password: pass\nproxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n      - Oregon\n',
+        flush: true,
+      );
+
+      final pm = ProfileManager(
+        storageDir: targetDir.path,
+        legacyStorageDir: '',
+        runtimeConfigPath: runtimeFile.path,
+        enableAutoUpdateTimer: false,
+      );
+      addTearDown(pm.dispose);
+      await pm.initialize();
+
+      expect(pm.profiles.length, 1);
+      final p = pm.profiles.first;
+      expect(p.sourceType, SubscriptionSourceType.localFile);
+      expect(p.url, isEmpty);
+      expect(p.proxyCount, 1);
+      expect(pm.activeProfileId, p.id);
+      expect(File(p.cachedYamlPath).existsSync(), isTrue);
+    });
+
+    test('does not reconcile empty placeholder config.yaml', () async {
+      final root = await Directory.systemTemp.createTemp('meridian_sub_skip_empty_');
+      addTearDown(() async {
+        if (root.existsSync()) await root.delete(recursive: true);
+      });
+      final targetDir = Directory('${root.path}/no_backup/thewyj-task09-data');
+      final runtimeFile = File('${root.path}/files/mihomo_home/config.yaml');
+      await runtimeFile.parent.create(recursive: true);
+      await runtimeFile.writeAsString('mixed-port: 17890\nmode: rule\n', flush: true);
+
+      final pm = ProfileManager(
+        storageDir: targetDir.path,
+        legacyStorageDir: '',
+        runtimeConfigPath: runtimeFile.path,
+        enableAutoUpdateTimer: false,
+      );
+      addTearDown(pm.dispose);
+      await pm.initialize();
+
+      expect(pm.profiles, isEmpty);
+      expect(pm.activeProfileId, isEmpty);
     });
   });
 }

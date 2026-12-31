@@ -390,6 +390,8 @@ class ProfileManager extends ChangeNotifier {
     this.maxBackupsPerProfile = 20,
     this.enableAutoUpdateTimer = true,
     SecureCredentialStore? credentialStore,
+    this._legacyStorageDir,
+    this._runtimeConfigPath,
   })  : _explicitNodeExitStore = nodeExitStore,
         _credentialStore = credentialStore ?? PlatformCredentialStore() {
     _coreSession = coreSession;
@@ -402,6 +404,8 @@ class ProfileManager extends ChangeNotifier {
   }
 
   final String storageDir;
+  final String? _legacyStorageDir;
+  final String? _runtimeConfigPath;
   CoreSessionController? _coreSession;
   CoreSessionController? get coreSession => _coreSession;
   set coreSession(CoreSessionController? value) {
@@ -883,15 +887,175 @@ class ProfileManager extends ChangeNotifier {
     }
     if (Platform.isAndroid) {
       final sep = Platform.pathSeparator;
-      final persistent =
-          '${Directory.systemTemp.parent.path}${sep}no_backup${sep}thewyj-task09-data';
-      final legacy = '${Directory.systemTemp.path}${sep}thewyj-task09-data';
-      if (Directory(persistent).existsSync() || !Directory(legacy).existsSync()) {
-        return persistent;
-      }
-      return legacy;
+      return '${Directory.systemTemp.parent.path}${sep}no_backup${sep}thewyj-task09-data';
     }
     return '${Directory.systemTemp.path}/thewyj-task09-data';
+  }
+
+  static String? defaultLegacyStorageDir() {
+    if (Platform.isAndroid) {
+      final sep = Platform.pathSeparator;
+      return '${Directory.systemTemp.path}${sep}thewyj-task09-data';
+    }
+    return null;
+  }
+
+  static String? defaultAndroidRuntimeConfigPath() {
+    if (Platform.isAndroid) {
+      final sep = Platform.pathSeparator;
+      return '${Directory.systemTemp.parent.path}${sep}files${sep}mihomo_home${sep}config.yaml';
+    }
+    return null;
+  }
+
+  String? get _effectiveLegacyStorageDir {
+    final explicit = _legacyStorageDir;
+    if (explicit != null) return explicit.trim().isEmpty ? null : explicit;
+    return defaultLegacyStorageDir();
+  }
+
+  String? get _effectiveRuntimeConfigPath {
+    final explicit = _runtimeConfigPath;
+    if (explicit != null) return explicit.trim().isEmpty ? null : explicit;
+    return defaultAndroidRuntimeConfigPath();
+  }
+
+  int _countProfilesInIndexFile(File indexFile) {
+    try {
+      if (!indexFile.existsSync()) return 0;
+      final decoded = jsonDecode(indexFile.readAsStringSync());
+      if (decoded is Map && decoded['profiles'] is List) {
+        return (decoded['profiles'] as List).length;
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  /// Non-destructively migrates legacy Android `cache/thewyj-task09-data` into
+  /// persistent `no_backup/thewyj-task09-data`.
+  ///
+  /// - Never deletes legacy files or user data.
+  /// - Never overwrites a non-empty target `profiles.json` with an empty one.
+  /// - Copies missing profile YAMLs, backups, overrides, recipes, and settings.
+  Future<void> _migrateLegacyStorageIfNeeded() async {
+    final legacyPath = _effectiveLegacyStorageDir;
+    if (legacyPath == null || legacyPath.isEmpty) return;
+    final legacyDir = Directory(legacyPath);
+    if (!legacyDir.existsSync()) return;
+    final targetDir = Directory(storageDir);
+    if (legacyDir.absolute.path == targetDir.absolute.path) return;
+
+    try {
+      // 1. Copy missing profile/backup YAMLs first so index references resolve.
+      for (final subName in const ['profiles', 'backups']) {
+        final srcSub = Directory('$legacyPath${Platform.pathSeparator}$subName');
+        if (!srcSub.existsSync()) continue;
+        final dstSub = Directory('$storageDir${Platform.pathSeparator}$subName');
+        await dstSub.create(recursive: true);
+        await for (final entity in srcSub.list(followLinks: false)) {
+          if (entity is! File) continue;
+          final name = entity.uri.pathSegments.last;
+          if (name.isEmpty) continue;
+          final dstFile = File('${dstSub.path}${Platform.pathSeparator}$name');
+          if (!dstFile.existsSync()) {
+            try {
+              await entity.copy(dstFile.path);
+            } catch (_) {}
+          }
+        }
+      }
+
+      // 2. Migrate profiles.json if target is missing or empty while legacy has profiles.
+      final srcIndex = File('$legacyPath${Platform.pathSeparator}profiles.json');
+      if (srcIndex.existsSync()) {
+        final srcCount = _countProfilesInIndexFile(srcIndex);
+        final dstCount = _countProfilesInIndexFile(_profilesIndexFile);
+        if (srcCount > 0 && dstCount == 0) {
+          if (_profilesIndexFile.existsSync()) {
+            final backupEmpty = File('${_profilesIndexFile.path}.pre_migrate.bak');
+            if (!backupEmpty.existsSync()) {
+              try {
+                await _profilesIndexFile.copy(backupEmpty.path);
+              } catch (_) {}
+            }
+          }
+          await _atomicWriteText(_profilesIndexFile, await srcIndex.readAsString());
+        }
+      }
+
+      // 3. Copy auxiliary index files only if missing at target.
+      for (final fileName in const [
+        'backups.json',
+        'overrides.json',
+        'substore_recipes.json',
+        'task09_settings.json',
+      ]) {
+        final srcFile = File('$legacyPath${Platform.pathSeparator}$fileName');
+        final dstFile = File('$storageDir${Platform.pathSeparator}$fileName');
+        if (srcFile.existsSync() && !dstFile.existsSync()) {
+          try {
+            await srcFile.copy(dstFile.path);
+          } catch (_) {}
+        }
+      }
+    } catch (e) {
+      debugPrint('[ProfileManager] legacy migration warning: ${e.runtimeType}');
+    }
+  }
+
+  /// Reconciles an orphan Android runtime `mihomo_home/config.yaml` into the
+  /// subscription library ONLY when `_profiles` is completely empty and the
+  /// runtime YAML contains real user proxies/providers (never the built-in
+  /// empty default config, and never fabricating a remote subscription URL).
+  Future<void> _reconcileRuntimeConfigIfEmpty() async {
+    if (_profiles.isNotEmpty) return;
+    final runtimePath = _effectiveRuntimeConfigPath;
+    if (runtimePath == null || runtimePath.isEmpty) return;
+    final runtimeFile = File(runtimePath);
+    if (!runtimeFile.existsSync()) return;
+
+    try {
+      final rawYaml = await runtimeFile.readAsString();
+      if (rawYaml.trim().isEmpty) return;
+      final validation = await validateMihomoYamlAsync(
+        rawYaml,
+        includeParsedMap: false,
+      );
+      if (!validation.isValid) return;
+      final hasProxies = validation.proxyCount > 0;
+      final hasProviders = RegExp(
+        r'^\s*proxy-providers\s*:\s*\S+',
+        multiLine: true,
+      ).hasMatch(rawYaml);
+      if (!hasProxies && !hasProviders) return;
+
+      final hash = sha256Hex(rawYaml).substring(0, 12);
+      final id = 'local_recovered_$hash';
+      final dstFile = File('${_profilesDir.path}${Platform.pathSeparator}$id.yaml');
+      await _atomicWriteText(dstFile, rawYaml);
+      _updateYamlCache(dstFile.path, rawYaml);
+      final now = DateTime.now();
+      final profile = SubscriptionProfile(
+        id: id,
+        name: '本地运行配置',
+        sourceType: SubscriptionSourceType.localFile,
+        cachedYamlPath: dstFile.path,
+        localSourcePath: runtimeFile.path,
+        updatedAt: now,
+        lastAttemptAt: now,
+        lastUpdateSucceeded: true,
+        proxyCount: validation.proxyCount,
+        groupCount: validation.groupCount,
+        ruleCount: validation.ruleCount,
+        unknownTopLevelKeys: validation.unknownTopLevelKeys,
+      );
+      _profiles.add(profile);
+      _activeProfileId = profile.id;
+      await _indexProfileYamlAsync(profile, rawYaml);
+      await _saveProfiles();
+    } catch (e) {
+      debugPrint('[ProfileManager] runtime reconcile warning: ${e.runtimeType}');
+    }
   }
 
   String _generateId(String prefix) {
@@ -906,7 +1070,9 @@ class ProfileManager extends ChangeNotifier {
     await _profilesDir.create(recursive: true);
     await _backupsDir.create(recursive: true);
 
+    await _migrateLegacyStorageIfNeeded();
     await _loadAll();
+    await _reconcileRuntimeConfigIfEmpty();
     _loaded = true;
     await _syncActiveProfileToSession(applyIfRunning: false);
 
@@ -946,8 +1112,8 @@ class ProfileManager extends ChangeNotifier {
               }
               var p = SubscriptionProfile.fromJson(map);
               // Remap migrated legacy cachedYamlPath into `_profilesDir` if the
-              // matching file exists there (prevents silently dropping migrated
-              // subscriptions from TheWYJProxyPrototype -> Meridian).
+              // matching file exists there (or copy it from the legacy directory)
+              // — NEVER silently drop a user's subscription record from memory!
               if (p.cachedYamlPath.isNotEmpty &&
                   !_isSafeChildPath(_profilesDir, p.cachedYamlPath)) {
                 final fileName = p.cachedYamlPath.split(RegExp(r'[/\\]')).last;
@@ -959,7 +1125,41 @@ class ProfileManager extends ChangeNotifier {
                   p = p.copyWith(cachedYamlPath: candidate);
                   needsMigration = true;
                 } else {
-                  continue;
+                  final legacyDirPath = _effectiveLegacyStorageDir;
+                  final legacyCandidate = (legacyDirPath != null &&
+                          legacyDirPath.isNotEmpty &&
+                          fileName.isNotEmpty)
+                      ? '$legacyDirPath${Platform.pathSeparator}profiles${Platform.pathSeparator}$fileName'
+                      : '';
+                  if (legacyCandidate.isNotEmpty &&
+                      File(legacyCandidate).existsSync() &&
+                      _isSafeChildPath(_profilesDir, candidate)) {
+                    try {
+                      await File(legacyCandidate).copy(candidate);
+                      p = p.copyWith(cachedYamlPath: candidate);
+                      needsMigration = true;
+                    } catch (_) {
+                      p = p.copyWith(
+                        cachedYamlPath: candidate,
+                        lastError: p.lastError.isNotEmpty
+                            ? p.lastError
+                            : '本地缓存文件待恢复，请刷新订阅',
+                      );
+                      needsMigration = true;
+                    }
+                  } else {
+                    // Keep the subscription entry so the user can see/refresh it
+                    // rather than silently erasing it on upgrade.
+                    p = p.copyWith(
+                      cachedYamlPath: candidate,
+                      lastError: p.lastError.isNotEmpty
+                          ? p.lastError
+                          : (p.isRemote
+                              ? '本地缓存文件缺失，请点击刷新恢复'
+                              : '本地配置文件路径变更或缺失'),
+                    );
+                    needsMigration = true;
+                  }
                 }
               }
               if (p.url.trim().isNotEmpty) {
@@ -978,6 +1178,13 @@ class ProfileManager extends ChangeNotifier {
               }
             }
           }
+        }
+        // Reconcile missing/dangling activeProfileId without deleting profiles.
+        if (_profiles.isNotEmpty &&
+            (_activeProfileId.isEmpty ||
+                _profiles.every((p) => p.id != _activeProfileId))) {
+          _activeProfileId = _profiles.first.id;
+          needsMigration = true;
         }
         if (needsMigration) {
           await _saveProfiles();

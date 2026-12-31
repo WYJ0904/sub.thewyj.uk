@@ -26,3 +26,20 @@ ISCC.exe "/DStageDir=$PWD\stage" "/DOutputDir=$PWD\dist" windows\packaging\merid
 ```
 
 The installer and portable build are unsigned. Build paths, VCS metadata, timestamps and archivers can change binary hashes. Use the published checksums for the official downloads.
+
+## Android 1.0.1 (20001)
+
+Use JDK 17 or a compatible Android Studio JDK, Android NDK 28.2.13676358, Go 1.27.5 and the locked Flutter SDK. From core/ run the following command with gomobile and gobind on PATH.
+
+```
+gomobile bind -target=android/arm64,android/amd64 -androidapi=24 -tags=with_gvisor -ldflags="-s -w" -trimpath -o core.aar ./mobile
+```
+
+Extract jni/<ABI>/libgojni.so from the AAR as android/app/src/main/jniLibs/<ABI>/libclash.so for the selected ABI only. The tracked android/app/libs/clash-core.jar uses the matching library name. The binding patch is documented in tool/build_android_core_x86_64.ps1. Run each row separately from the project root with ORG_GRADLE_PROJECT_targetAbi set to the listed ABI.
+
+| ABI | Build |
+| --- | --- |
+| arm64-v8a | flutter build apk --release --no-pub --target-platform android-arm64 |
+| x86_64 | flutter build apk --release --no-pub --target-platform android-x64 |
+
+Save each APK before the next build. To sign your own build, supply MERIDIAN_KEYSTORE_PATH, MERIDIAN_KEYSTORE_PASSWORD, MERIDIAN_KEY_ALIAS and MERIDIAN_KEY_PASSWORD through the environment. Never commit signing material. A different certificate cannot upgrade an official installation. The release uses the existing validated native bindings. Binary hashes may differ across toolchains and signing identities.

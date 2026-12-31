@@ -66,13 +66,11 @@ class _AppShellState extends State<AppShell> {
     if (widget.state.currentTab != destination.tab) _tool = null;
   }
   NavTab _lastObservedTab = NavTab.home;
-  UiMode _lastObservedUiMode = UiMode.pro;
 
   @override
   void initState() {
     super.initState();
     _lastObservedTab = widget.state.currentTab;
-    _lastObservedUiMode = widget.state.uiMode;
     widget.state.addListener(_onStateChanged);
     if (widget.openDebugOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -97,21 +95,9 @@ class _AppShellState extends State<AppShell> {
         shouldSetState = true;
       }
     }
-    if (widget.state.uiMode != _lastObservedUiMode) {
-      _lastObservedUiMode = widget.state.uiMode;
-      if (widget.state.isProMode && _moreOpen && _isDesktopNow()) {
-        _moreOpen = false;
-        shouldSetState = true;
-      }
-    }
     if (shouldSetState && mounted) {
       setState(() {});
     }
-  }
-
-  bool _isDesktopNow() {
-    if (!mounted) return false;
-    return MediaQuery.sizeOf(context).width >= 760;
   }
 
   static const List<NavTab> _desktopTabs = [
@@ -721,6 +707,13 @@ class _DesktopSidebar extends StatelessWidget {
                             onTap: () => onSelectDesktopTab(tab),
                           ),
                         ),
+                      _RailItem(
+                        label: '更多功能',
+                        icon: moreOpen ? Icons.grid_view : Icons.grid_view_outlined,
+                        selected: moreOpen,
+                        collapsed: collapsed,
+                        onTap: () => onSelectRoot(MobileRootTab.more),
+                      ),
                     ],
             ),
           ),
