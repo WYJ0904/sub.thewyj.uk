@@ -32,6 +32,8 @@ class WindowsNetworkAdapter {
     this.ipv6Addresses = const [],
     this.mtu = 0,
     this.ifType = 0,
+    this.ipv4PrefixLengths = const {},
+    this.ipv4DadStates = const {},
   });
 
   final int index;
@@ -42,6 +44,8 @@ class WindowsNetworkAdapter {
   final List<String> ipv6Addresses;
   final int mtu;
   final int ifType;
+  final Map<String, int> ipv4PrefixLengths;
+  final Map<String, int> ipv4DadStates;
 
   /// Classifies this adapter accurately instead of treating every
   /// `IF_TYPE_TUNNEL` (131) or `IF_TYPE_PROP_VIRTUAL` (53) as a conflict.
@@ -2046,12 +2050,15 @@ class NativeWindowsTunEnvironment
 
         final ipv4s = <String>[];
         final ipv6s = <String>[];
+        final ipv4Prefixes = <String, int>{};
+        final ipv4DadStates = <String, int>{};
         var uniPtr = unicastAddr != 0
             ? Pointer<Uint8>.fromAddress(unicastAddr)
             : nullptr;
         var uGuard = 0;
         while (uniPtr != nullptr && uGuard++ < 32) {
           final uv = ByteData.sublistView(uniPtr.asTypedList(28));
+          final uLen = uv.getUint32(0, Endian.host);
           final uNext = uv.getUint64(8, Endian.host);
           final sockPtrAddr = uv.getUint64(16, Endian.host);
           final sockLen = uv.getInt32(24, Endian.host);
@@ -2060,7 +2067,19 @@ class NativeWindowsTunEnvironment
                 .asTypedList(sockLen);
             final family = sock[0] | (sock[1] << 8);
             if (family == 2 && sockLen >= 8) {
-              ipv4s.add('${sock[4]}.${sock[5]}.${sock[6]}.${sock[7]}');
+              final ip = '${sock[4]}.${sock[5]}.${sock[6]}.${sock[7]}';
+              ipv4s.add(ip);
+              if (uLen >= 44) {
+                final ext = ByteData.sublistView(uniPtr.asTypedList(44));
+                ipv4DadStates[ip] = ext.getUint32(40, Endian.host);
+              }
+              if (uLen >= 57) {
+                final ext = ByteData.sublistView(uniPtr.asTypedList(57));
+                final prefixLen = ext.getUint8(56);
+                if (prefixLen >= 1 && prefixLen <= 32) {
+                  ipv4Prefixes[ip] = prefixLen;
+                }
+              }
             } else if (family == 23 && sockLen >= 24) {
               final raw = sock.sublist(8, 24);
               final addr = InternetAddress.fromRawAddress(
@@ -2083,6 +2102,8 @@ class NativeWindowsTunEnvironment
             ipv6Addresses: ipv6s,
             mtu: mtu,
             ifType: ifType,
+            ipv4PrefixLengths: ipv4Prefixes,
+            ipv4DadStates: ipv4DadStates,
           ),
         );
         node = nextAddr != 0 ? Pointer<Uint8>.fromAddress(nextAddr) : nullptr;

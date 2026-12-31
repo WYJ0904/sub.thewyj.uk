@@ -237,10 +237,26 @@ class _LanPairingPageState extends State<LanPairingPage>
 
   Future<String> invite() async {
     final server = lan;
+    final available = filterUsablePhysicalInterfaces(await widget.interfaces());
+    if (!valid) return '';
+    if (server.hosting) {
+      final bound = server.boundAddress;
+      final stillValid =
+          bound != null &&
+          available.any((nic) => nic.address.address == bound.address);
+      if (!stillValid) {
+        await server.close();
+        if (!valid) return '';
+      }
+    }
     if (!server.hosting) {
-      final ip = InternetAddress.tryParse(address.text.trim());
+      var ip = InternetAddress.tryParse(address.text.trim());
+      if (address.text.trim().isEmpty && available.isNotEmpty) {
+        ip = available.first.address;
+        address.text = ip.address;
+      }
       if (ip == null ||
-          !(await addresses()).any((a) => a.address == ip.address)) {
+          !available.any((nic) => nic.address.address == ip!.address)) {
         return t('请先选择本机的局域网地址。', 'Choose a private address on this device.');
       }
       if (!valid) return '';
