@@ -9,18 +9,19 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import com.follow.clash.core.Core
 import java.net.InetSocketAddress
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 
 /**
@@ -33,6 +34,7 @@ class MeridianVpnService : VpnService() {
         const val ACTION_STOP = "sub.thewyj.uk.meridian.VPN_STOP"
         const val EXTRA_OPTIONS_JSON = "options_json"
 
+        private const val TAG = "MeridianVpn"
         private const val CHANNEL_ID = "meridian_vpn_status"
         private const val NOTIFICATION_ID = 10010
         private const val IPV4_ADDR = "172.19.0.1"
@@ -85,7 +87,7 @@ class MeridianVpnService : VpnService() {
     private val uidPkgCache = ConcurrentHashMap<Int, String>()
     private var vpnInterface: ParcelFileDescriptor? = null
     private var running = false
-    private var networkCallbackRegistered = false
+    private val protectRefusedCount = AtomicInteger(0)
 
     private val connectivity by lazy {
         getSystemService(ConnectivityManager::class.java)
@@ -94,26 +96,15 @@ class MeridianVpnService : VpnService() {
         getSystemService(NotificationManager::class.java)
     }
 
-    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            updateNetworkInfo(network)
-            if (running) {
-                try {
-                    Core.resetNetwork()
-                } catch (_: Throwable) {
+    private val underlyingListener: (Network?, String) -> Unit = { network, label ->
+        if (running) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                    setUnderlyingNetworks(network?.let { arrayOf(it) })
                 }
+            } catch (_: Throwable) {
             }
-        }
-
-        override fun onLost(network: Network) {
-            VpnRuntimeState.updateNetworkLabel("网络已断开")
-        }
-
-        override fun onCapabilitiesChanged(
-            network: Network,
-            capabilities: NetworkCapabilities,
-        ) {
-            updateNetworkInfo(network, capabilities)
+            Log.i(TAG, "underlying updated transport=$label hasNetwork=${network != null}")
         }
     }
 
@@ -207,6 +198,11 @@ class MeridianVpnService : VpnService() {
         VpnRuntimeState.update(VpnRunState.STARTING)
 
         try {
+            check(VpnRuntimeState.coreInitialized) {
+                "Mihomo 内核尚未初始化完成，无法建立 VPN 转发"
+            }
+            protectRefusedCount.set(0)
+            var routeCount = 0
             val builder = Builder()
                 .setSession("Meridian VPN")
                 .setMtu(options.mtu.coerceIn(1280, 9000))
@@ -216,9 +212,14 @@ class MeridianVpnService : VpnService() {
             if (options.bypassPrivateRoutes) {
                 for ((addr, prefix) in PUBLIC_IPV4_ROUTES) {
                     builder.addRoute(addr, prefix)
+                    routeCount++
                 }
+                // Explicit route for virtual DNS inside excluded 172.16.0.0/12.
+                builder.addRoute(IPV4_DNS, 32)
+                routeCount++
             } else {
                 builder.addRoute("0.0.0.0", 0)
+                routeCount++
             }
 
             builder.addDnsServer(IPV4_DNS)
@@ -226,6 +227,11 @@ class MeridianVpnService : VpnService() {
             if (options.ipv6) {
                 builder.addAddress(IPV6_ADDR, IPV6_PREFIX)
                 builder.addRoute("::", 0)
+                routeCount++
+                if (options.bypassPrivateRoutes) {
+                    builder.addRoute(IPV6_DNS, 128)
+                    routeCount++
+                }
                 builder.addDnsServer(IPV6_DNS)
             }
 
@@ -240,6 +246,13 @@ class MeridianVpnService : VpnService() {
 
             if (options.allowBypass) {
                 builder.allowBypass()
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                val underlying = AndroidNetworkObserver.preferredNetwork()
+                if (underlying != null) {
+                    builder.setUnderlyingNetworks(arrayOf(underlying))
+                }
             }
 
             applyPerAppAccessControl(builder, options)
@@ -263,9 +276,26 @@ class MeridianVpnService : VpnService() {
                 }
             }
 
+            AndroidNetworkObserver.syncDnsToCore()
+            Log.i(
+                TAG,
+                "starting TUN stack=${options.stack} mtu=${options.mtu} ipv6=${options.ipv6} " +
+                    "dnsHijack=${options.dnsHijacking} bypassPrivate=${options.bypassPrivateRoutes} " +
+                    "access=${options.accessControlMode.key} routes=$routeCount sysProxy=${options.systemProxy}",
+            )
+
             val ok = Core.startTun(
                 fd = fd,
-                protect = this::protect,
+                protect = { sockFd ->
+                    val protected = protect(sockFd)
+                    if (!protected) {
+                        val n = protectRefusedCount.incrementAndGet()
+                        if (n <= 3 || n % 50 == 0) {
+                            Log.w(TAG, "VpnService.protect refused count=$n")
+                        }
+                    }
+                    protected
+                },
                 resolveUid = this::resolveUid,
                 resolvePackage = this::resolvePackage,
                 stack = options.stack,
@@ -273,6 +303,7 @@ class MeridianVpnService : VpnService() {
                 dns = tunDns,
                 options = options.toTunOptionsJson(),
             )
+            Log.i(TAG, "Core.startTun returned ok=$ok")
             check(ok) { "Mihomo 内核拒绝接管 TUN 文件描述符" }
 
             running = true
@@ -286,6 +317,7 @@ class MeridianVpnService : VpnService() {
                 mainHandler.postDelayed(trafficTicker, 1500L)
             }
         } catch (t: Throwable) {
+            Log.e(TAG, "startVpnInternal failed: ${t.javaClass.simpleName}: ${t.message}")
             running = false
             try {
                 vpnInterface?.close()
@@ -416,36 +448,12 @@ class MeridianVpnService : VpnService() {
     }
 
     private fun registerNetworkWatcher() {
-        if (networkCallbackRegistered) return
-        try {
-            connectivity?.registerDefaultNetworkCallback(networkCallback)
-            networkCallbackRegistered = true
-        } catch (_: Throwable) {
-        }
+        AndroidNetworkObserver.start(applicationContext)
+        AndroidNetworkObserver.addUnderlyingListener(underlyingListener)
     }
 
     private fun unregisterNetworkWatcher() {
-        if (!networkCallbackRegistered) return
-        try {
-            connectivity?.unregisterNetworkCallback(networkCallback)
-        } catch (_: Throwable) {
-        }
-        networkCallbackRegistered = false
-    }
-
-    private fun updateNetworkInfo(
-        network: Network,
-        caps: NetworkCapabilities? = null,
-    ) {
-        val c = caps ?: connectivity?.getNetworkCapabilities(network)
-        val label = when {
-            c == null -> "未知网络"
-            c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "蜂窝网络"
-            c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "以太网"
-            else -> "其他网络"
-        }
-        VpnRuntimeState.updateNetworkLabel(label)
+        AndroidNetworkObserver.removeUnderlyingListener(underlyingListener)
     }
 
     private fun ensureNotificationChannel() {

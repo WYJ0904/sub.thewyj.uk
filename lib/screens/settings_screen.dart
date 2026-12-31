@@ -246,7 +246,7 @@ class SettingsScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Meridian 1.0.0',
+                        'Meridian 1.0.1',
                         style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.ink),
                       ),
                       const SizedBox(height: 2),

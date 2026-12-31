@@ -406,7 +406,8 @@ class FileNodeExitPersistence implements NodeExitPersistence {
         flush: true,
       );
       await tmp.rename(file.path);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('[NodeExitStore] save failed: ${e.runtimeType}');
       try {
         if (await tmp.exists()) await tmp.delete();
       } catch (_) {}

@@ -6,15 +6,13 @@
 
 **Meridian** is a cross-platform proxy client by **TheWYJ** built on **Flutter** and the **Mihomo** routing kernel (upstream architecture derived from **FlClash v0.9.5**, licensed under **GPL-3.0**).
 
-## Windows x64 · v1.0.0
+## Windows x64 & Android · v1.0.1
 
-[安装版](https://github.com/WYJ0904/sub.thewyj.uk/releases/download/v1.0.0/Meridian-1.0.0-windows-x64-setup.exe) · [便携版](https://github.com/WYJ0904/sub.thewyj.uk/releases/download/v1.0.0/Meridian-1.0.0-windows-x64-portable.zip) · [源码、校验值与 SBOM](https://github.com/WYJ0904/sub.thewyj.uk/releases/tag/v1.0.0)
+[安装版](https://github.com/WYJ0904/sub.thewyj.uk/releases/download/v1.0.1/Meridian-1.0.1-windows-x64-setup.exe) · [便携版](https://github.com/WYJ0904/sub.thewyj.uk/releases/download/v1.0.1/Meridian-1.0.1-windows-x64-portable.zip) · [Android ARM64](https://github.com/WYJ0904/sub.thewyj.uk/releases/download/v1.0.1/Meridian-1.0.1-android-arm64-v8a.apk) · [Android x86_64](https://github.com/WYJ0904/sub.thewyj.uk/releases/download/v1.0.1/Meridian-1.0.1-android-x86_64.apk) · [源码、校验值与 SBOM](https://github.com/WYJ0904/sub.thewyj.uk/releases/tag/v1.0.1)
 
-Windows 版提供订阅与节点管理、规则分流、系统代理、TUN、网络诊断和加密备份。请自行提供可信配置。安装版和便携版均未进行数字签名，Windows 可能提示未知发布者。请在运行前核对 SHA-256。
+Windows 版提供订阅与节点管理、规则分流、系统代理、TUN、网络诊断和加密备份。Android 版提供原生 `VpnService`（`gvisor` 用户态协议栈）、分应用代理、真实出口节点国旗记录与加密备份。请自行提供可信配置。Windows 安装版和便携版均未进行数字签名，Windows 可能提示未知发布者；Android 提供 `arm64-v8a` 与 `x86_64` 官方签名版。请在运行前核对 SHA-256。
 
-**Android 适配完善中**，网络转发问题仍在处理，本次仅发布 Windows x64。
-
-Both Windows distributions are unsigned. Verify SHA-256 before running. Android support is in development due to a traffic forwarding issue. No APK is distributed.
+Both Windows distributions are unsigned; verify SHA-256 before running. Android APKs (`arm64-v8a` and `x86_64`) are signed with the official Meridian release key.
 
 ## Third-Party Attributions & Legal
 

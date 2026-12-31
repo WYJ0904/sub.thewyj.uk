@@ -881,6 +881,16 @@ class ProfileManager extends ChangeNotifier {
       }
       return r'C:\dev\thewyj-task09-data';
     }
+    if (Platform.isAndroid) {
+      final sep = Platform.pathSeparator;
+      final persistent =
+          '${Directory.systemTemp.parent.path}${sep}no_backup${sep}thewyj-task09-data';
+      final legacy = '${Directory.systemTemp.path}${sep}thewyj-task09-data';
+      if (Directory(persistent).existsSync() || !Directory(legacy).existsSync()) {
+        return persistent;
+      }
+      return legacy;
+    }
     return '${Directory.systemTemp.path}/thewyj-task09-data';
   }
 

@@ -336,7 +336,7 @@ class SettingsOverview extends StatelessWidget {
                   7,
                   Icons.info_outline,
                   t('版本与开源许可', 'About & licenses'),
-                  'Meridian 1.0.0+20000  ·  Mihomo 1.19.34  ·  TheWYJ',
+                  'Meridian 1.0.1+20001  ·  Mihomo 1.19.34  ·  TheWYJ',
                 ),
               ],
             );

@@ -541,7 +541,7 @@ class DiagnosticsEngine {
   static String formatReport({
     required List<DiagnosticFinding> findings,
     required List<CoreLogEntry> recentLogs,
-    String appVersion = '1.0.0',
+    String appVersion = '1.0.1',
     String platformLabel = '',
   }) {
     final buf = StringBuffer()
@@ -785,7 +785,7 @@ class LogStore extends ChangeNotifier {
     String outputPath, {
     List<CoreLogEntry>? subset,
     List<DiagnosticFinding>? findings,
-    String appVersion = '1.0.0',
+    String appVersion = '1.0.1',
   }) async {
     final target = File(outputPath);
     await target.parent.create(recursive: true);

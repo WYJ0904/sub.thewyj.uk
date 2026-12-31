@@ -9,7 +9,7 @@ import '../widgets/home_controls.dart';
 import '../widgets/meridian_logo.dart';
 import '../widgets/preference_rows.dart';
 
-const meridianVersion = '1.0.0+20000';
+const meridianVersion = '1.0.1+20001';
 const _assets = {
   'Twemoji · CC BY 4.0': 'TWEMOJI-LICENSE-GRAPHICS-CC-BY-4.0.txt',
   'Twemoji · MIT': 'TWEMOJI-LICENSE-MIT.txt',

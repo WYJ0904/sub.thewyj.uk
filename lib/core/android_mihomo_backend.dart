@@ -4,12 +4,121 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:yaml/yaml.dart';
+import 'package:yaml_edit/yaml_edit.dart';
 
 import 'dns_diagnostics.dart';
 import 'ip_lookup.dart';
 import 'log_redactor.dart';
 import 'mihomo_backend.dart';
 import 'mihomo_models.dart';
+
+bool _yamlHasIpv6ProxyServer(YamlMap doc) {
+  final proxies = doc['proxies'];
+  if (proxies is! YamlList) return false;
+  for (final item in proxies) {
+    if (item is YamlMap) {
+      final server = item['server']?.toString().trim() ?? '';
+      // Unbracketed or bracketed IPv6 literal contains at least two colons.
+      if (':'.allMatches(server).length >= 2) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// Ensures Android runtime YAML has an enabled `dns` section so `sing_tun`'s
+/// hijacked `*:53` queries always reach an active Mihomo DNS resolver instead
+/// of returning `ErrIPNotFound` (`SERVFAIL`), and keeps `ipv6: true` when any
+/// proxy uses an IPv6 literal server so dual-stack nodes never hit
+/// `dns resolve failed: ip version error`.
+///
+/// - Leaves any config that already sets `dns.enable: true` (and compatible
+///   `ipv6`) completely intact.
+/// - Only mutates the isolated runtime copy inside `mihomo_home/config.yaml`,
+///   never the user's saved subscription file.
+String ensureAndroidRuntimeDns(String rawYaml) {
+  const defaultAndroidDns = <String, dynamic>{
+    'enable': true,
+    'ipv6': true,
+    'enhanced-mode': 'fake-ip',
+    'fake-ip-range': '198.18.0.1/16',
+    'default-nameserver': ['223.5.5.5', '119.29.29.29'],
+    'nameserver': [
+      'https://dns.alidns.com/dns-query',
+      'https://doh.pub/dns-query',
+      'system',
+    ],
+    'proxy-server-nameserver': ['223.5.5.5', '119.29.29.29', 'system'],
+    'fallback': [
+      'https://1.1.1.1/dns-query',
+      'https://8.8.8.8/dns-query',
+    ],
+  };
+
+  try {
+    final doc = loadYamlNode(rawYaml);
+    if (doc is YamlMap) {
+      final dnsNode = doc['dns'];
+      final hasEnabledDns = dnsNode is YamlMap && dnsNode['enable'] == true;
+      final needsIpv6 = _yamlHasIpv6ProxyServer(doc) && doc['ipv6'] != true;
+      if (hasEnabledDns && !needsIpv6) {
+        return rawYaml;
+      }
+      final editor = YamlEditor(rawYaml);
+      if (!hasEnabledDns) {
+        editor.update(['dns'], defaultAndroidDns);
+      }
+      if (needsIpv6) {
+        editor.update(['ipv6'], true);
+      }
+      return editor.toString();
+    }
+  } catch (_) {
+    // Fall through to safe text patch if YamlEditor cannot mutate a flow/anchor doc.
+  }
+
+  var result = rawYaml;
+  final hasIpv6Literal = RegExp(
+    r'''server\s*:\s*["']?\[?[0-9a-fA-F]{0,4}:[0-9a-fA-F:]+:[0-9a-fA-F:]*\]?["']?''',
+  ).hasMatch(result);
+  if (hasIpv6Literal) {
+    final ipv6Line = RegExp(r'^ipv6\s*:\s*false\b', multiLine: true);
+    if (ipv6Line.hasMatch(result)) {
+      result = result.replaceFirst(ipv6Line, 'ipv6: true');
+    } else if (!RegExp(r'^ipv6\s*:', multiLine: true).hasMatch(result)) {
+      result = 'ipv6: true\n$result';
+    }
+  }
+
+  final fallbackBlock = '''
+
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+    - system
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+    - system
+  fallback:
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+''';
+  if (RegExp(r'^\s*dns\s*:', multiLine: true).hasMatch(result)) {
+    return result;
+  }
+  return '$result$fallbackBlock';
+}
 
 /// Installed Android application entry for per-app VPN proxy rules.
 @immutable
@@ -45,7 +154,7 @@ class AndroidVpnConfig {
     this.allowBypass = true,
     this.bypassPrivateRoutes = true,
     this.mtu = 9000,
-    this.stack = 'mixed',
+    this.stack = 'gvisor',
     this.accessControlMode = AndroidAccessControlMode.all,
     this.accessControlPackages = const {},
     this.systemProxy = false,
@@ -325,18 +434,31 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       if (config.configYamlPath != null && config.configYamlPath!.trim().isNotEmpty) {
         final srcFile = File(config.configYamlPath!.trim());
         if (srcFile.existsSync()) {
-          await runtimeConfig.writeAsString(await srcFile.readAsString(), flush: true);
+          final rawYaml = await srcFile.readAsString();
+          await runtimeConfig.writeAsString(
+            ensureAndroidRuntimeDns(rawYaml),
+            flush: true,
+          );
           _activeConfigPath = srcFile.path;
         }
       }
       if (!runtimeConfig.existsSync()) {
         await runtimeConfig.writeAsString(
-          IsolatedCoreConfig.buildIsolatedTestConfigYaml(
-            mixedPort: _activeMixedPort,
-            mode: initialMode.apiValue,
+          ensureAndroidRuntimeDns(
+            IsolatedCoreConfig.buildIsolatedTestConfigYaml(
+              mixedPort: _activeMixedPort,
+              mode: initialMode.apiValue,
+            ),
           ),
           flush: true,
         );
+        _activeConfigPath = runtimeConfig.path;
+      } else if (_activeConfigPath == null || _activeConfigPath!.isEmpty) {
+        final existingYaml = await runtimeConfig.readAsString();
+        final patchedYaml = ensureAndroidRuntimeDns(existingYaml);
+        if (patchedYaml != existingYaml) {
+          await runtimeConfig.writeAsString(patchedYaml, flush: true);
+        }
         _activeConfigPath = runtimeConfig.path;
       }
 
@@ -346,15 +468,8 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       });
       final setupJson = jsonEncode({
         'selected-map': selectedMap,
-        'test-url': 'https://www.gstatic.com/generate_204',
-        'config': {
-          'mixed-port': _activeMixedPort,
-          'allow-lan': false,
-          'mode': initialMode.apiValue,
-          'external-controller': '',
-          'log-level': 'info',
-          'ipv6': _vpnConfig.ipv6,
-          'tun': {'enable': false},
+        'options': {
+          'test-url': 'https://www.gstatic.com/generate_204',
         },
       });
       final err = await bridge.invokeMethod<String>('quickSetup', {
@@ -365,13 +480,23 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
         throw MihomoCoreException('quick_setup_failed', err);
       }
       await bridge.invokeMethod<bool>('startListener');
+      // `quickSetup` ignores a top-level `config` map in core/protocol.go, so
+      // apply runtime general overrides live via `config.update` without
+      // reloading the YAML or clearing `selected-map`.
+      try {
+        await patchLiveConfig({
+          'mixed-port': _activeMixedPort,
+          'allow-lan': false,
+          'mode': initialMode.apiValue,
+          'log-level': 'info',
+          if (_vpnConfig.ipv6) 'ipv6': true,
+        });
+      } catch (e) {
+        _emitLog('warning', 'Android 运行时通用参数更新失败：$e');
+      }
       _running = true;
       _status.add(CoreLifecycleStatus.running);
       _emitLog('info', 'Android 内置 Mihomo v1.19.34 内核已启动（端口 $_activeMixedPort）');
-
-      if (config.configYamlPath != null && config.configYamlPath!.isNotEmpty) {
-        await applyConfig(configYamlPath: config.configYamlPath!);
-      }
     } catch (e) {
       _running = false;
       _status.add(CoreLifecycleStatus.error);
@@ -550,17 +675,14 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
     final home = _activeHomeDir ?? '';
     final target = File('$home/config.yaml');
     final previousYaml = target.existsSync() ? await target.readAsString() : null;
-    final nextYaml = await source.readAsString();
+    final nextYaml = ensureAndroidRuntimeDns(await source.readAsString());
     await target.parent.create(recursive: true);
     await target.writeAsString(nextYaml, flush: true);
 
     final setupJson = jsonEncode({
       'selected-map': selectedMap,
-      'test-url': 'https://www.gstatic.com/generate_204',
-      'config': {
-        'mixed-port': _activeMixedPort,
-        'allow-lan': false,
-        'ipv6': _vpnConfig.ipv6,
+      'options': {
+        'test-url': 'https://www.gstatic.com/generate_204',
       },
     });
     final err = await bridge.invokeMethod<String>('quickSetup', {
@@ -579,6 +701,13 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       }
       throw MihomoCoreException('apply_failed', err);
     }
+    try {
+      await patchLiveConfig({
+        'mixed-port': _activeMixedPort,
+        'allow-lan': false,
+        if (_vpnConfig.ipv6) 'ipv6': true,
+      });
+    } catch (_) {}
     _activeConfigPath = configYamlPath;
   }
 
@@ -635,10 +764,12 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
     final target = File('$home/config.yaml');
     final raw = await source.readAsString();
     final prev = target.existsSync() ? await target.readAsString() : null;
-    await target.writeAsString(raw, flush: true);
+    await target.writeAsString(ensureAndroidRuntimeDns(raw), flush: true);
     final setupJson = jsonEncode({
       'selected-map': selectedMap,
-      'test-url': 'https://www.gstatic.com/generate_204',
+      'options': {
+        'test-url': 'https://www.gstatic.com/generate_204',
+      },
     });
     final err = await bridge.invokeMethod<String>('quickSetup', {
       'initParams': jsonEncode({'home-dir': home, 'version': 0}),

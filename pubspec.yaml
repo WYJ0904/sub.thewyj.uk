@@ -1,7 +1,7 @@
 name: thewyj_ui_prototype
-description: "Meridian V1.0.0 cross-platform proxy client by TheWYJ (GPL-3.0, based on FlClash & Mihomo)."
+description: "Meridian V1.0.1 cross-platform proxy client by TheWYJ (GPL-3.0, based on FlClash & Mihomo)."
 publish_to: 'none'
-version: 1.0.0+20000
+version: 1.0.1+20001
 
 environment:
   sdk: ^3.14.0

@@ -1,9 +1,9 @@
-; Meridian V1.0.0 — Windows x64 Inno Setup Installer Script
+; Meridian V1.0.1 — Windows x64 Inno Setup Installer Script
 ; Developer: TheWYJ
 ; License: GPL-3.0 (preserves all upstream notices and corresponding-source links)
 
 #define MyAppName "Meridian"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "TheWYJ"
 #define MyAppURL "https://github.com/WYJ0904/sub.thewyj.uk"
 #define MyAppExeName "Meridian.exe"
@@ -42,7 +42,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.0.1.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Installer
 VersionInfoProductName={#MyAppName}

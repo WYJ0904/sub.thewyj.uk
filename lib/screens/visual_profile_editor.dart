@@ -268,10 +268,13 @@ class _VisualProfileEditorState extends State<VisualProfileEditor> {
                               overflow: TextOverflow.ellipsis,
                             )
                           else
-                            NodeFlagLabel(
-                              name: name,
-                              info: subscriptionFlag(widget.manager, id, e),
-                              style: title,
+                            ListenableBuilder(
+                              listenable: widget.manager.nodeExitStore,
+                              builder: (_, _) => NodeFlagLabel(
+                                name: name,
+                                info: subscriptionFlag(widget.manager, id, e),
+                                style: title,
+                              ),
                             ),
                           const SizedBox(height: 3),
                           Padding(

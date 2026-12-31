@@ -310,15 +310,18 @@ class _FieldsState extends State<_Fields> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         )
-                      : NodeFlagLabel(
-                          name: name,
-                          info: subscriptionFlag(
-                            widget.manager,
-                            widget.id,
-                            proxy,
+                      : ListenableBuilder(
+                          listenable: widget.manager.nodeExitStore,
+                          builder: (_, _) => NodeFlagLabel(
+                            name: name,
+                            info: subscriptionFlag(
+                              widget.manager,
+                              widget.id,
+                              proxy,
+                            ),
+                            style: style,
+                            width: 17,
                           ),
-                          style: style,
-                          width: 17,
                         ),
                 ),
                 if (selected) Icon(Icons.check, size: 17, color: c.accent),

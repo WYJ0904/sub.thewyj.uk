@@ -23,7 +23,7 @@ import 'traffic_telemetry.dart';
 import 'windows_desktop_bridge.dart';
 import 'windows_system_proxy.dart';
 import 'windows_tun_manager.dart';
-import 'yaml_config_engine.dart' show sha256Hex;
+import 'yaml_config_engine.dart' show LosslessYamlConfigEditor, sha256Hex;
 
 /// User-facing unified status strictly grounded in real core & probe outcomes.
 enum RealConnectionPhase {
@@ -2321,12 +2321,28 @@ class CoreSessionController extends ChangeNotifier {
         );
       } else {
         _appliedProfileId = null;
-        _appliedYamlPath = resolvedConfigPath ?? '';
-        _appliedConfigSha256 = resolvedConfigPath != null
-            ? await _computeNormalizedYamlSha256(resolvedConfigPath)
+        final effectivePath = (resolvedConfigPath != null && resolvedConfigPath.isNotEmpty)
+            ? resolvedConfigPath
+            : (backend.activeConfigPath ?? '');
+        _appliedYamlPath = effectivePath;
+        _appliedConfigSha256 = effectivePath.isNotEmpty
+            ? await _computeNormalizedYamlSha256(effectivePath)
             : '';
-        _appliedSourceKey = '';
-        _appliedNodeIdByName = const {};
+        // When running a standalone local/runtime config without a ProfileManager
+        // subscription, derive a strict file-isolated source key so verified
+        // leaf exits (e.g. Oregon -> US) still bind safely to this exact file
+        // without ever cross-contaminating other configs or subscriptions.
+        if (_activeProfileId.isEmpty && effectivePath.isNotEmpty) {
+          final sk = sha256Hex('meridian:src:runtime_file:v1:$effectivePath');
+          _appliedSourceKey = sk;
+          _activeSourceKey = sk;
+          final indexed = await _indexStandaloneRuntimeYaml(sk, effectivePath);
+          _activeNodeIdByName = indexed;
+          _appliedNodeIdByName = indexed;
+        } else {
+          _appliedSourceKey = '';
+          _appliedNodeIdByName = const {};
+        }
       }
       _resetRuleHitStats(
         newRevision: _appliedRevision > _ruleStatsRevision
@@ -2442,6 +2458,32 @@ class CoreSessionController extends ChangeNotifier {
         forceSpin: true,
         viaDirectHttpWhenStopped: true,
       );
+    }
+  }
+
+  Future<Map<String, String>> _indexStandaloneRuntimeYaml(
+    String sourceKey,
+    String yamlPath,
+  ) async {
+    try {
+      final f = File(yamlPath);
+      if (!f.existsSync()) return const {};
+      final yamlText = await f.readAsString();
+      final map = <String, String>{};
+      for (final p in LosslessYamlConfigEditor.readProxies(yamlText)) {
+        final name = (p['name'] as String?)?.trim() ?? '';
+        if (name.isEmpty) continue;
+        final id = NodeExitIdentity.computeNodeId(
+          sourceKey: sourceKey,
+          proxy: p,
+        );
+        if (id != null && id.isNotEmpty) {
+          map[name] = id;
+        }
+      }
+      return Map<String, String>.unmodifiable(map);
+    } catch (_) {
+      return const {};
     }
   }
 
@@ -2854,7 +2896,7 @@ class CoreSessionController extends ChangeNotifier {
           '(${info.maskedIp}) [${info.delayMs}ms, '
           '${Uri.tryParse(info.sourceUrl)?.host ?? info.sourceUrl}]',
         );
-        await _recordVerifiedLeafExitIfProven(
+        final recorded = await _recordVerifiedLeafExitIfProven(
           outcome: outcome,
           gen: gen,
           probeProfileId: probeProfileId,
@@ -2866,6 +2908,12 @@ class CoreSessionController extends ChangeNotifier {
           expectedRequestedNodeName: expectedRequestedNodeName,
           viaDirectHttpWhenStopped: viaDirectHttpWhenStopped,
         );
+        if (recorded) {
+          _appendLocalLog(
+            'info',
+            '已记录节点出口地区：${info.countryCode}（链长度 ${info.chains.length}）',
+          );
+        }
       case IpProbeOutcomeKind.unknownRegion:
         final info = outcome.info;
         _lastVerifiedInfo = info;
@@ -2909,6 +2957,10 @@ class CoreSessionController extends ChangeNotifier {
     return outcome;
   }
 
+  void _logNodeExitSkip(String reason) {
+    _appendLocalLog('debug', '跳过节点出口记录：$reason');
+  }
+
   /// Strict node-level exit attribution gate.
   ///
   /// Persists a record ONLY when the probe proves the request actually exited
@@ -2926,32 +2978,54 @@ class CoreSessionController extends ChangeNotifier {
     required String? expectedRequestedNodeName,
     required bool viaDirectHttpWhenStopped,
   }) async {
-    if (_disposed || !backend.isRunning) return false;
+    if (_disposed || !backend.isRunning) {
+      _logNodeExitSkip('core_stopped');
+      return false;
+    }
     if (probeMode == MihomoMode.direct || _mode == MihomoMode.direct) {
+      _logNodeExitSkip('direct_mode');
       return false;
     }
     if (gen != _probeGeneration || probeConfigRevision != _configRevision) {
+      _logNodeExitSkip('stale_revision');
       return false;
     }
-    if (probeProfileId.isEmpty ||
+    final matchesActiveProfile = probeProfileId.isNotEmpty &&
         (_appliedProfileId != null
-            ? _appliedProfileId != probeProfileId
-            : _activeProfileId != probeProfileId)) {
+            ? _appliedProfileId == probeProfileId
+            : _activeProfileId == probeProfileId);
+    final matchesStandaloneRuntimeConfig =
+        probeProfileId.isEmpty &&
+        _activeProfileId.isEmpty &&
+        _appliedProfileId == null &&
+        probeSourceKey.isNotEmpty &&
+        probeSourceKey == _activeSourceKey &&
+        _appliedSourceKey == _activeSourceKey;
+    if (!matchesActiveProfile && !matchesStandaloneRuntimeConfig) {
+      _logNodeExitSkip('profile_mismatch');
       return false;
     }
-    if (outcome.kind != IpProbeOutcomeKind.verified) return false;
+    if (outcome.kind != IpProbeOutcomeKind.verified) {
+      _logNodeExitSkip('not_verified');
+      return false;
+    }
     final info = outcome.info;
-    if (info == null) return false;
+    if (info == null) {
+      _logNodeExitSkip('missing_info');
+      return false;
+    }
 
     // Enforce monotonic core epoch / route version when reported by the core.
     if (outcome.coreEpoch > 0) {
       if (_lastCoreEpoch > 0 && outcome.coreEpoch < _lastCoreEpoch) {
+        _logNodeExitSkip('epoch_regression');
         return false;
       }
       if (outcome.coreEpoch == _lastCoreEpoch &&
           outcome.routeVersion > 0 &&
           _lastRouteVersion > 0 &&
           outcome.routeVersion < _lastRouteVersion) {
+        _logNodeExitSkip('route_version_regression');
         return false;
       }
       if (outcome.coreEpoch > _lastCoreEpoch) {
@@ -2963,15 +3037,22 @@ class CoreSessionController extends ChangeNotifier {
     }
 
     final cc = NodeExitIdentity.normalizeCountryCode(info.countryCode);
-    if (!isPublicIpAddress(info.ip) || cc.isEmpty) return false;
+    if (!isPublicIpAddress(info.ip) || cc.isEmpty) {
+      _logNodeExitSkip('invalid_ip_or_country');
+      return false;
+    }
 
     // Reject empty chains, direct/built-in exits, groups, load-balance, relay,
     // unknown lines, and any mismatch against requested target/node.
     final chains = info.chains;
-    if (chains.isEmpty) return false;
+    if (chains.isEmpty) {
+      _logNodeExitSkip('empty_chain');
+      return false;
+    }
 
     final leafName = chains.first.trim();
     if (leafName.isEmpty || NodeExitIdentity.isBuiltInName(leafName)) {
+      _logNodeExitSkip('builtin_leaf');
       return false;
     }
 
@@ -2979,32 +3060,47 @@ class CoreSessionController extends ChangeNotifier {
     if (leafItem == null ||
         leafItem.isGroup ||
         NodeExitIdentity.isNonLeafType(leafItem.type)) {
+      _logNodeExitSkip('non_leaf');
       return false;
     }
 
     for (final hop in chains.skip(1)) {
       final cleanHop = hop.trim();
       if (cleanHop.isEmpty || NodeExitIdentity.isBuiltInName(cleanHop)) {
+        _logNodeExitSkip('builtin_hop');
         return false;
       }
       final hopItem = _proxies[cleanHop];
       if (hopItem != null && NodeExitIdentity.isAmbiguousGroupType(hopItem.type)) {
+        _logNodeExitSkip('ambiguous_hop');
         return false;
       }
     }
 
     final cleanTarget = probeTarget.trim();
     if (cleanTarget.isNotEmpty && cleanTarget != leafName) {
-      if (!chains.contains(cleanTarget)) return false;
+      if (!chains.contains(cleanTarget)) {
+        _logNodeExitSkip('target_not_in_chain');
+        return false;
+      }
       final targetItem = _proxies[cleanTarget];
-      if (targetItem != null && !targetItem.isGroup) return false;
+      if (targetItem != null && !targetItem.isGroup) {
+        _logNodeExitSkip('target_mismatch');
+        return false;
+      }
     }
 
     final cleanRequested = expectedRequestedNodeName?.trim() ?? '';
     if (cleanRequested.isNotEmpty && cleanRequested != leafName) {
-      if (!chains.contains(cleanRequested)) return false;
+      if (!chains.contains(cleanRequested)) {
+        _logNodeExitSkip('requested_not_in_chain');
+        return false;
+      }
       final requestedItem = _proxies[cleanRequested];
-      if (requestedItem != null && !requestedItem.isGroup) return false;
+      if (requestedItem != null && !requestedItem.isGroup) {
+        _logNodeExitSkip('requested_mismatch');
+        return false;
+      }
     }
 
     if (cleanTarget.isNotEmpty) {
@@ -3014,13 +3110,17 @@ class CoreSessionController extends ChangeNotifier {
         if (liveNow.isNotEmpty && liveNow != leafName) {
           final liveNowItem = _proxies[liveNow];
           if (liveNowItem == null || !liveNowItem.isGroup) {
+            _logNodeExitSkip('live_now_mismatch');
             return false;
           }
         }
       }
     }
 
-    if (probeSourceKey.isEmpty) return false;
+    if (probeSourceKey.isEmpty) {
+      _logNodeExitSkip('missing_source_key');
+      return false;
+    }
 
     String? nodeId;
     if (leafItem.providerName.isEmpty) {
@@ -3037,6 +3137,7 @@ class CoreSessionController extends ChangeNotifier {
             gen != _probeGeneration ||
             probeConfigRevision != _configRevision ||
             _activeProfileId != probeProfileId) {
+          _logNodeExitSkip('stale_after_def');
           return false;
         }
         if (def != null) {
@@ -3045,23 +3146,138 @@ class CoreSessionController extends ChangeNotifier {
             proxy: def,
             providerName: leafItem.providerName,
           );
-          if (nodeId != null && leafItem.providerName.isNotEmpty) {
-            _providerLeafNodeIds[leafName] = nodeId;
+          if (nodeId != null && nodeId.isNotEmpty) {
+            if (leafItem.providerName.isNotEmpty) {
+              _providerLeafNodeIds[leafName] = nodeId;
+            } else {
+              // Cache fallback nodeId so `_buildNodeSummary` resolves the
+              // verified exit immediately for inline nodes missing from the
+              // initial YAML index (e.g. compiled overrides).
+              final updated = Map<String, String>.from(_activeNodeIdByName)
+                ..[leafName] = nodeId;
+              _activeNodeIdByName = Map<String, String>.unmodifiable(updated);
+              if (_appliedProfileId == probeProfileId) {
+                _appliedNodeIdByName = _activeNodeIdByName;
+              }
+            }
           }
         }
       } catch (_) {
+        _logNodeExitSkip('def_lookup_error');
         return false;
       }
     }
 
-    if (nodeId == null || nodeId.isEmpty) return false;
+    if (nodeId == null || nodeId.isEmpty) {
+      _logNodeExitSkip('missing_node_id');
+      return false;
+    }
 
-    return nodeExitStore.recordVerifiedExit(
+    final saved = await nodeExitStore.recordVerifiedExit(
       nodeId: nodeId,
       exitIp: info.ip,
       countryCode: cc,
       verifiedAt: _clock().toUtc(),
     );
+    if (!saved) {
+      _logNodeExitSkip('persist_rejected_or_failed');
+    }
+    return saved;
+  }
+
+  /// Resolves local `nodeId` ONLY for currently selected leaf nodes that lack
+  /// a cached ID (e.g. provider-backed leaves after restart). Never probes the
+  /// network and never batch-scans unused nodes.
+  Future<void> _warmSelectedLeafNodeIds() async {
+    if (_disposed || !backend.isRunning || _activeSourceKey.isEmpty) return;
+    if (!nodeExitStore.isLoaded) {
+      await nodeExitStore.load();
+      if (_disposed || !backend.isRunning || _activeSourceKey.isEmpty) return;
+    }
+    final probeProfileId = _activeProfileId;
+    final probeRevision = _configRevision;
+    final probeSourceKey = _activeSourceKey;
+    final selectedLeaves = <String>{};
+    for (final g in _proxies.allGroups) {
+      final nowName = g.now.trim();
+      if (nowName.isEmpty || NodeExitIdentity.isBuiltInName(nowName)) continue;
+      final item = _proxies[nowName];
+      if (item == null ||
+          item.isGroup ||
+          NodeExitIdentity.isNonLeafType(item.type)) {
+        continue;
+      }
+      final existing = item.providerName.isEmpty
+          ? _activeNodeIdByName[nowName]
+          : _providerLeafNodeIds[nowName];
+      if (existing == null || existing.isEmpty) {
+        selectedLeaves.add(nowName);
+      }
+    }
+    // If running a standalone runtime YAML whose unquoted IPv6 literals could
+    // not be indexed by package:yaml, hydrate local nodeIds (zero network I/O)
+    // when persisted exit records exist so flags survive cold restarts.
+    if (_activeProfileId.isEmpty &&
+        _activeNodeIdByName.isEmpty &&
+        nodeExitStore.recordCount > 0) {
+      for (final g in _proxies.allGroups) {
+        for (final member in g.all) {
+          final name = member.trim();
+          if (name.isEmpty || NodeExitIdentity.isBuiltInName(name)) continue;
+          final item = _proxies[name];
+          if (item == null ||
+              item.isGroup ||
+              NodeExitIdentity.isNonLeafType(item.type)) {
+            continue;
+          }
+          selectedLeaves.add(name);
+        }
+      }
+    }
+    if (selectedLeaves.isEmpty) return;
+    var restoredAny = false;
+    for (final leafName in selectedLeaves) {
+      if (_disposed ||
+          !backend.isRunning ||
+          _activeProfileId != probeProfileId ||
+          _configRevision != probeRevision) {
+        return;
+      }
+      final item = _proxies[leafName];
+      if (item == null) continue;
+      try {
+        final def = await backend.getProxyDefinition(leafName);
+        if (_disposed ||
+            !backend.isRunning ||
+            _activeProfileId != probeProfileId ||
+            _configRevision != probeRevision) {
+          return;
+        }
+        if (def == null) continue;
+        final nodeId = NodeExitIdentity.computeNodeId(
+          sourceKey: probeSourceKey,
+          proxy: def,
+          providerName: item.providerName,
+        );
+        if (nodeId == null || nodeId.isEmpty) continue;
+        if (item.providerName.isNotEmpty) {
+          _providerLeafNodeIds[leafName] = nodeId;
+        } else {
+          final updated = Map<String, String>.from(_activeNodeIdByName)
+            ..[leafName] = nodeId;
+          _activeNodeIdByName = Map<String, String>.unmodifiable(updated);
+          if (_appliedProfileId == probeProfileId) {
+            _appliedNodeIdByName = _activeNodeIdByName;
+          }
+        }
+        if (nodeExitStore.getPublic(nodeId) != null) {
+          restoredAny = true;
+        }
+      } catch (_) {}
+    }
+    if (restoredAny && !_disposed) {
+      _safeNotify();
+    }
   }
 
   BackendProxyNodeSummary _buildNodeSummary(
@@ -3079,9 +3295,10 @@ class CoreSessionController extends ChangeNotifier {
     if (item != null &&
         !isGroup &&
         !NodeExitIdentity.isBuiltInOrNonLeaf(member, type)) {
+      final trimmedMember = member.trim();
       final candidateId = providerName.isEmpty
-          ? _activeNodeIdByName[member]
-          : _providerLeafNodeIds[member];
+          ? (_activeNodeIdByName[member] ?? _activeNodeIdByName[trimmedMember])
+          : (_providerLeafNodeIds[member] ?? _providerLeafNodeIds[trimmedMember]);
       if (candidateId != null && candidateId.isNotEmpty) {
         final rec = nodeExitStore.getPublic(candidateId);
         if (rec != null) {
@@ -3172,6 +3389,7 @@ class CoreSessionController extends ChangeNotifier {
         }
       }
       _stateRevision++;
+      unawaited(_warmSelectedLeafNodeIds());
       if (notify) _safeNotify();
     } catch (e) {
       _appendLocalLog('warning', '读取代理组失败：$e');

@@ -34,7 +34,7 @@ data class VpnOptions(
     val allowBypass: Boolean = true,
     val bypassPrivateRoutes: Boolean = true,
     val mtu: Int = 9000,
-    val stack: String = "mixed",
+    val stack: String = "gvisor",
     val accessControlMode: VpnAccessControlMode = VpnAccessControlMode.ALL,
     val accessControlPackages: List<String> = emptyList(),
     val systemProxy: Boolean = false,
@@ -59,7 +59,7 @@ data class VpnOptions(
                 mtu = (map["mtu"] as? Number)?.toInt()?.coerceIn(1280, 9000) ?: 9000,
                 stack = (map["stack"] as? String)?.lowercase()?.takeIf {
                     it in setOf("mixed", "gvisor", "system", "mips")
-                } ?: "mixed",
+                } ?: "gvisor",
                 accessControlMode = VpnAccessControlMode.fromKey(map["accessControlMode"] as? String),
                 accessControlPackages = pkgs,
                 systemProxy = map["systemProxy"] as? Boolean ?: false,
@@ -82,7 +82,7 @@ data class VpnOptions(
                 allowBypass = obj.optBoolean("allowBypass", true),
                 bypassPrivateRoutes = obj.optBoolean("bypassPrivateRoutes", true),
                 mtu = obj.optInt("mtu", 9000).coerceIn(1280, 9000),
-                stack = obj.optString("stack", "mixed"),
+                stack = obj.optString("stack", "gvisor"),
                 accessControlMode = VpnAccessControlMode.fromKey(obj.optString("accessControlMode")),
                 accessControlPackages = pkgs,
                 systemProxy = obj.optBoolean("systemProxy", false),

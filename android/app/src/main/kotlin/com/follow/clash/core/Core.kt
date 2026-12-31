@@ -5,7 +5,6 @@ import com.follow.clash.core.mobile.ResultHandler
 import com.follow.clash.core.mobile.TunHandler
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.URI
 
 /**
  * Thin Kotlin wrapper over the locked FlClash v0.9.5 / Mihomo v1.19.34
@@ -21,10 +20,30 @@ object Core {
     fun resetNetwork() = Mobile.resetNetwork()
 
     private fun parseInetSocketAddress(address: String): InetSocketAddress {
-        val uri = URI("tcp://$address")
-        val host = requireNotNull(uri.host) { "Missing host in address: $address" }
-        require(uri.port >= 0) { "Missing port in address: $address" }
-        return InetSocketAddress(InetAddress.getByName(host), uri.port)
+        val trimmed = address.trim()
+        val host: String
+        val portStr: String
+        if (trimmed.startsWith("[")) {
+            val closeIdx = trimmed.indexOf(']')
+            require(closeIdx > 1 && closeIdx + 2 <= trimmed.length && trimmed[closeIdx + 1] == ':') {
+                "Invalid IPv6 address: $address"
+            }
+            host = trimmed.substring(1, closeIdx)
+            portStr = trimmed.substring(closeIdx + 2)
+        } else {
+            val colonIdx = trimmed.lastIndexOf(':')
+            require(colonIdx > 0 && colonIdx + 1 < trimmed.length) {
+                "Invalid address: $address"
+            }
+            host = trimmed.substring(0, colonIdx)
+            portStr = trimmed.substring(colonIdx + 1)
+        }
+        val port = portStr.toIntOrNull()
+            ?: throw IllegalArgumentException("Invalid port in address: $address")
+        require(port in 0..65535) { "Port out of range in address: $address" }
+        val zoneIdx = host.indexOf('%')
+        val cleanHost = if (zoneIdx >= 0) host.substring(0, zoneIdx) else host
+        return InetSocketAddress(InetAddress.getByName(cleanHost), port)
     }
 
     fun startTun(

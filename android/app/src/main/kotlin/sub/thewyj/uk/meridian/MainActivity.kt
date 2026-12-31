@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import com.follow.clash.core.Core
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -144,7 +145,14 @@ class MainActivity : FlutterActivity() {
                             try {
                                 ensureCoreLoaded()
                                 Core.quickSetup(initJson, setupJson) { message ->
-                                    VpnRuntimeState.coreInitialized = message.isNullOrEmpty()
+                                    val ok = message.isNullOrEmpty()
+                                    VpnRuntimeState.coreInitialized = ok
+                                    if (ok) {
+                                        AndroidNetworkObserver.syncDnsToCore()
+                                        Log.i("MeridianVpn", "quickSetup succeeded")
+                                    } else {
+                                        Log.w("MeridianVpn", "quickSetup failed: $message")
+                                    }
                                     mainHandler.post { result.success(message) }
                                 }
                             } catch (t: Throwable) {
@@ -696,6 +704,7 @@ class MainActivity : FlutterActivity() {
         if (!coreLoaded) {
             Core.load()
             coreLoaded = true
+            AndroidNetworkObserver.start(applicationContext)
             Core.updateEventListener { bytes ->
                 emitEvent(mapOf("type" to "core_event", "payload" to bytes.decodeToString()))
             }
