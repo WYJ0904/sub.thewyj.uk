@@ -347,7 +347,18 @@ class _ProfileYamlEditorState extends State<ProfileYamlEditor>
         const PopupMenuItem(value: 3, child: Text('Sub-Store 工坊')),
       ],
     );
-    return CallbackShortcuts(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !_saving) {
+          if (_visible) {
+            _hide();
+          } else {
+            widget.onBack();
+          }
+        }
+      },
+      child: CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save,
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
@@ -549,6 +560,7 @@ class _ProfileYamlEditorState extends State<ProfileYamlEditor>
             );
           },
         ),
+      ),
       ),
     );
   }

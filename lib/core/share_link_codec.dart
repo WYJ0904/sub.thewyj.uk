@@ -9,11 +9,16 @@ class ShareLinkDecodeResult {
     required this.proxies,
     this.errors = const [],
     this.detectedFormat = 'unknown',
+    this.insecureSkippedNodes = const [],
   });
 
   final List<Map<String, dynamic>> proxies;
   final List<String> errors;
   final String detectedFormat;
+
+  /// Node names whose `allowInsecure`/`insecure` flag was stripped because
+  /// `allowInsecure` was `false` (default secure behavior, T4-P1-08).
+  final List<String> insecureSkippedNodes;
 
   bool get hasProxies => proxies.isNotEmpty;
 }
@@ -63,7 +68,20 @@ class ShareLinkCodec {
     }
   }
 
-  static ShareLinkDecodeResult decodeText(String input) {
+  /// Safely percent-decodes a URI component without crashing on literal `%`.
+  static String _safeDecodeComponent(String s) {
+    if (!s.contains('%')) return s;
+    try {
+      return Uri.decodeComponent(s);
+    } on ArgumentError {
+      return s;
+    }
+  }
+
+  static ShareLinkDecodeResult decodeText(
+    String input, {
+    bool allowInsecure = false,
+  }) {
     var content = input.trim();
     var format = 'uri-list';
     if (content.isEmpty) {
@@ -80,13 +98,23 @@ class ShareLinkCodec {
 
     final proxies = <Map<String, dynamic>>[];
     final errors = <String>[];
+    final insecureSkipped = <String>[];
     final usedNames = <String>{};
 
     final lines = const LineSplitter().convert(content);
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i].trim();
       if (line.isEmpty || line.startsWith('#')) continue;
-      final decoded = decodeLine(line);
+      Map<String, dynamic>? decoded;
+      var lineRequestedInsecure = false;
+      try {
+        final res = _decodeLineInternal(line, allowInsecure: allowInsecure);
+        decoded = res.proxy;
+        lineRequestedInsecure = res.skippedInsecure;
+      } catch (_) {
+        errors.add('第 ${i + 1} 行分享链接格式异常，已跳过');
+        continue;
+      }
       if (decoded == null) {
         errors.add('第 ${i + 1} 行无法解析为支持的分享链接');
         continue;
@@ -102,6 +130,9 @@ class ShareLinkCodec {
         seq++;
       }
       decoded['name'] = unique;
+      if (lineRequestedInsecure) {
+        insecureSkipped.add(unique);
+      }
       proxies.add(decoded);
     }
 
@@ -109,34 +140,67 @@ class ShareLinkCodec {
       proxies: proxies,
       errors: errors,
       detectedFormat: format,
+      insecureSkippedNodes: insecureSkipped,
     );
   }
 
-  static Map<String, dynamic>? decodeLine(String line) {
+  static Map<String, dynamic>? decodeLine(
+    String line, {
+    bool allowInsecure = false,
+  }) =>
+      _decodeLineInternal(line, allowInsecure: allowInsecure).proxy;
+
+  static ({Map<String, dynamic>? proxy, bool skippedInsecure})
+      _decodeLineInternal(
+    String line, {
+    bool allowInsecure = false,
+  }) {
     final trimmed = line.trim();
     final lower = trimmed.toLowerCase();
-    if (lower.startsWith('ss://')) return _decodeSs(trimmed);
-    if (lower.startsWith('ssr://')) return _decodeSsr(trimmed);
-    if (lower.startsWith('vmess://')) return _decodeVmess(trimmed);
-    if (lower.startsWith('vless://')) return _decodeVless(trimmed);
-    if (lower.startsWith('trojan://')) return _decodeTrojan(trimmed);
-    if (lower.startsWith('hysteria2://') || lower.startsWith('hy2://')) {
-      return _decodeHysteria2(trimmed);
+    if (lower.startsWith('ss://')) {
+      return (proxy: _decodeSs(trimmed), skippedInsecure: false);
     }
-    if (lower.startsWith('tuic://')) return _decodeTuic(trimmed);
+    if (lower.startsWith('ssr://')) {
+      return (proxy: _decodeSsr(trimmed), skippedInsecure: false);
+    }
+    if (lower.startsWith('vmess://')) {
+      return (proxy: _decodeVmess(trimmed), skippedInsecure: false);
+    }
+    if (lower.startsWith('vless://')) {
+      return (proxy: _decodeVless(trimmed), skippedInsecure: false);
+    }
+    if (lower.startsWith('trojan://')) {
+      return _decodeTrojan(trimmed, allowInsecure: allowInsecure);
+    }
+    if (lower.startsWith('hysteria2://') || lower.startsWith('hy2://')) {
+      return _decodeHysteria2(trimmed, allowInsecure: allowInsecure);
+    }
+    if (lower.startsWith('tuic://')) {
+      return _decodeTuic(trimmed, allowInsecure: allowInsecure);
+    }
     if (lower.startsWith('socks5://') || lower.startsWith('socks://')) {
-      return _decodeSocksOrHttp(trimmed, 'socks5');
+      return (
+        proxy: _decodeSocksOrHttp(trimmed, 'socks5'),
+        skippedInsecure: false,
+      );
     }
     if (lower.startsWith('http://') || lower.startsWith('https://')) {
-      return _decodeSocksOrHttp(trimmed, 'http', tls: lower.startsWith('https://'));
+      return (
+        proxy: _decodeSocksOrHttp(
+          trimmed,
+          'http',
+          tls: lower.startsWith('https://'),
+        ),
+        skippedInsecure: false,
+      );
     }
-    return null;
+    return (proxy: null, skippedInsecure: false);
   }
 
   static Map<String, dynamic>? _decodeSs(String line) {
     final hashIdx = line.indexOf('#');
     final name = hashIdx >= 0
-        ? Uri.decodeComponent(line.substring(hashIdx + 1))
+        ? _safeDecodeComponent(line.substring(hashIdx + 1))
         : '';
     final body = hashIdx >= 0 ? line.substring(5, hashIdx) : line.substring(5);
     final qIdx = body.indexOf('?');
@@ -160,7 +224,7 @@ class ShareLinkCodec {
       final decodedUser = tryDecodeBase64Text(userPart);
       final cred = decodedUser != null && decodedUser.contains(':')
           ? decodedUser
-          : Uri.decodeComponent(userPart);
+          : _safeDecodeComponent(userPart);
       final colon = cred.indexOf(':');
       if (colon <= 0) return null;
       cipher = cred.substring(0, colon);
@@ -269,7 +333,7 @@ class ShareLinkCodec {
     }
     final q = uri.queryParameters;
     final out = <String, dynamic>{
-      'name': uri.fragment.isNotEmpty ? Uri.decodeComponent(uri.fragment) : 'VMess ${uri.host}:${uri.port}',
+      'name': uri.fragment.isNotEmpty ? _safeDecodeComponent(uri.fragment) : 'VMess ${uri.host}:${uri.port}',
       'type': 'vmess',
       'server': uri.host,
       'port': uri.port,
@@ -292,7 +356,7 @@ class ShareLinkCodec {
     final net = q['type'] ?? 'tcp';
     final security = q['security'] ?? 'none';
     final out = <String, dynamic>{
-      'name': uri.fragment.isNotEmpty ? Uri.decodeComponent(uri.fragment) : 'VLESS ${uri.host}:${uri.port}',
+      'name': uri.fragment.isNotEmpty ? _safeDecodeComponent(uri.fragment) : 'VLESS ${uri.host}:${uri.port}',
       'type': 'vless',
       'server': uri.host,
       'port': uri.port,
@@ -321,68 +385,91 @@ class ShareLinkCodec {
     return out;
   }
 
-  static Map<String, dynamic>? _decodeTrojan(String line) {
+  static ({Map<String, dynamic>? proxy, bool skippedInsecure}) _decodeTrojan(
+    String line, {
+    bool allowInsecure = false,
+  }) {
     final uri = Uri.tryParse(line);
-    if (uri == null || uri.host.isEmpty || uri.port <= 0) return null;
+    if (uri == null || uri.host.isEmpty || uri.port <= 0) {
+      return (proxy: null, skippedInsecure: false);
+    }
     final q = uri.queryParameters;
+    final wantsInsecure = q['allowInsecure'] == '1' || q['insecure'] == '1';
     final out = <String, dynamic>{
-      'name': uri.fragment.isNotEmpty ? Uri.decodeComponent(uri.fragment) : 'Trojan ${uri.host}:${uri.port}',
+      'name': uri.fragment.isNotEmpty ? _safeDecodeComponent(uri.fragment) : 'Trojan ${uri.host}:${uri.port}',
       'type': 'trojan',
       'server': uri.host,
       'port': uri.port,
-      'password': Uri.decodeComponent(uri.userInfo),
+      'password': _safeDecodeComponent(uri.userInfo),
       'udp': true,
       if ((q['sni'] ?? '').isNotEmpty) 'sni': q['sni'],
-      if (q['allowInsecure'] == '1' || q['insecure'] == '1')
-        'skip-cert-verify': true,
+      if (wantsInsecure && allowInsecure) 'skip-cert-verify': true,
       if ((q['type'] ?? '').isNotEmpty && q['type'] != 'tcp')
         'network': q['type'],
       if ((q['alpn'] ?? '').isNotEmpty) 'alpn': q['alpn']!.split(','),
     };
-    return out;
+    return (proxy: out, skippedInsecure: wantsInsecure && !allowInsecure);
   }
 
-  static Map<String, dynamic>? _decodeHysteria2(String line) {
+  static ({Map<String, dynamic>? proxy, bool skippedInsecure}) _decodeHysteria2(
+    String line, {
+    bool allowInsecure = false,
+  }) {
     final normalized = line.toLowerCase().startsWith('hy2://')
         ? 'hysteria2://${line.substring(6)}'
         : line;
     final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.host.isEmpty || uri.port <= 0) return null;
+    if (uri == null || uri.host.isEmpty || uri.port <= 0) {
+      return (proxy: null, skippedInsecure: false);
+    }
     final q = uri.queryParameters;
-    return {
-      'name': uri.fragment.isNotEmpty ? Uri.decodeComponent(uri.fragment) : 'Hy2 ${uri.host}:${uri.port}',
-      'type': 'hysteria2',
-      'server': uri.host,
-      'port': uri.port,
-      'password': Uri.decodeComponent(uri.userInfo),
-      if ((q['sni'] ?? '').isNotEmpty) 'sni': q['sni'],
-      if (q['insecure'] == '1') 'skip-cert-verify': true,
-      if ((q['obfs'] ?? '').isNotEmpty) 'obfs': q['obfs'],
-      if ((q['obfs-password'] ?? '').isNotEmpty)
-        'obfs-password': q['obfs-password'],
-      if ((q['mport'] ?? '').isNotEmpty) 'ports': q['mport'],
-    };
+    final wantsInsecure = q['insecure'] == '1';
+    return (
+      proxy: {
+        'name': uri.fragment.isNotEmpty ? _safeDecodeComponent(uri.fragment) : 'Hy2 ${uri.host}:${uri.port}',
+        'type': 'hysteria2',
+        'server': uri.host,
+        'port': uri.port,
+        'password': _safeDecodeComponent(uri.userInfo),
+        if ((q['sni'] ?? '').isNotEmpty) 'sni': q['sni'],
+        if (wantsInsecure && allowInsecure) 'skip-cert-verify': true,
+        if ((q['obfs'] ?? '').isNotEmpty) 'obfs': q['obfs'],
+        if ((q['obfs-password'] ?? '').isNotEmpty)
+          'obfs-password': q['obfs-password'],
+        if ((q['mport'] ?? '').isNotEmpty) 'ports': q['mport'],
+      },
+      skippedInsecure: wantsInsecure && !allowInsecure,
+    );
   }
 
-  static Map<String, dynamic>? _decodeTuic(String line) {
+  static ({Map<String, dynamic>? proxy, bool skippedInsecure}) _decodeTuic(
+    String line, {
+    bool allowInsecure = false,
+  }) {
     final uri = Uri.tryParse(line);
-    if (uri == null || uri.host.isEmpty || uri.port <= 0) return null;
+    if (uri == null || uri.host.isEmpty || uri.port <= 0) {
+      return (proxy: null, skippedInsecure: false);
+    }
     final userParts = uri.userInfo.split(':');
     final q = uri.queryParameters;
-    return {
-      'name': uri.fragment.isNotEmpty ? Uri.decodeComponent(uri.fragment) : 'TUIC ${uri.host}:${uri.port}',
-      'type': 'tuic',
-      'server': uri.host,
-      'port': uri.port,
-      'uuid': Uri.decodeComponent(userParts.first),
-      if (userParts.length > 1)
-        'password': Uri.decodeComponent(userParts.sublist(1).join(':')),
-      if ((q['congestion_control'] ?? '').isNotEmpty)
-        'congestion-controller': q['congestion_control'],
-      if ((q['sni'] ?? '').isNotEmpty) 'sni': q['sni'],
-      if ((q['alpn'] ?? '').isNotEmpty) 'alpn': q['alpn']!.split(','),
-      if (q['allow_insecure'] == '1') 'skip-cert-verify': true,
-    };
+    final wantsInsecure = q['allow_insecure'] == '1';
+    return (
+      proxy: {
+        'name': uri.fragment.isNotEmpty ? _safeDecodeComponent(uri.fragment) : 'TUIC ${uri.host}:${uri.port}',
+        'type': 'tuic',
+        'server': uri.host,
+        'port': uri.port,
+        'uuid': _safeDecodeComponent(userParts.first),
+        if (userParts.length > 1)
+          'password': _safeDecodeComponent(userParts.sublist(1).join(':')),
+        if ((q['congestion_control'] ?? '').isNotEmpty)
+          'congestion-controller': q['congestion_control'],
+        if ((q['sni'] ?? '').isNotEmpty) 'sni': q['sni'],
+        if ((q['alpn'] ?? '').isNotEmpty) 'alpn': q['alpn']!.split(','),
+        if (wantsInsecure && allowInsecure) 'skip-cert-verify': true,
+      },
+      skippedInsecure: wantsInsecure && !allowInsecure,
+    );
   }
 
   static Map<String, dynamic>? _decodeSocksOrHttp(
@@ -393,7 +480,7 @@ class ShareLinkCodec {
     final uri = Uri.tryParse(line);
     if (uri == null || uri.host.isEmpty || uri.port <= 0) return null;
     final out = <String, dynamic>{
-      'name': uri.fragment.isNotEmpty ? Uri.decodeComponent(uri.fragment) : '${type.toUpperCase()} ${uri.host}:${uri.port}',
+      'name': uri.fragment.isNotEmpty ? _safeDecodeComponent(uri.fragment) : '${type.toUpperCase()} ${uri.host}:${uri.port}',
       'type': type,
       'server': uri.host,
       'port': uri.port,
@@ -402,10 +489,10 @@ class ShareLinkCodec {
     if (uri.userInfo.isNotEmpty) {
       final colon = uri.userInfo.indexOf(':');
       if (colon >= 0) {
-        out['username'] = Uri.decodeComponent(uri.userInfo.substring(0, colon));
-        out['password'] = Uri.decodeComponent(uri.userInfo.substring(colon + 1));
+        out['username'] = _safeDecodeComponent(uri.userInfo.substring(0, colon));
+        out['password'] = _safeDecodeComponent(uri.userInfo.substring(colon + 1));
       } else {
-        out['username'] = Uri.decodeComponent(uri.userInfo);
+        out['username'] = _safeDecodeComponent(uri.userInfo);
       }
     }
     return out;
@@ -444,6 +531,7 @@ class ShareLinkCodec {
 
     switch (type) {
       case 'ss':
+      case 'shadowsocks':
         final cred = '${proxy['cipher'] ?? ''}:${proxy['password'] ?? ''}';
         final enc = base64Url.encode(utf8.encode(cred)).replaceAll('=', '');
         return 'ss://$enc@$host#$frag';
@@ -477,16 +565,17 @@ class ShareLinkCodec {
           if (r['short-id'] != null) q['sid'] = r['short-id'].toString();
         }
         final qs = q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
-        return 'vless://${proxy['uuid'] ?? ''}@$host${qs.isNotEmpty ? '?$qs' : ''}#$frag';
+        final uuid = Uri.encodeComponent((proxy['uuid'] ?? '').toString());
+        return 'vless://$uuid@$host${qs.isNotEmpty ? '?$qs' : ''}#$frag';
       case 'trojan':
         final q = <String, String>{
           if (proxy['sni'] != null) 'sni': proxy['sni'].toString(),
           if (proxy['skip-cert-verify'] == true) 'allowInsecure': '1',
         };
         final qs = q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
-        return 'trojan://${Uri.encodeComponent((proxy['password'] ?? '').toString())} @$host${qs.isNotEmpty ? '?$qs' : ''}#$frag'
-            .replaceAll(' @', '@');
+        return 'trojan://${Uri.encodeComponent((proxy['password'] ?? '').toString())}@$host${qs.isNotEmpty ? '?$qs' : ''}#$frag';
       case 'hysteria2':
+      case 'hy2':
         final q = <String, String>{
           if (proxy['sni'] != null) 'sni': proxy['sni'].toString(),
           if (proxy['skip-cert-verify'] == true) 'insecure': '1',
@@ -497,9 +586,10 @@ class ShareLinkCodec {
         final qs = q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
         return 'hysteria2://${Uri.encodeComponent((proxy['password'] ?? '').toString())}@$host${qs.isNotEmpty ? '?$qs' : ''}#$frag';
       case 'tuic':
+        final uuid = Uri.encodeComponent((proxy['uuid'] ?? '').toString());
         final user = proxy['password'] != null
-            ? '${proxy['uuid'] ?? ''}:${proxy['password']}'
-            : '${proxy['uuid'] ?? ''}';
+            ? '$uuid:${Uri.encodeComponent(proxy['password'].toString())}'
+            : uuid;
         return 'tuic://$user@$host#$frag';
       case 'socks5':
       case 'http':

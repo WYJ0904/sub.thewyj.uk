@@ -32,6 +32,8 @@ class _VaultUnlockPageState extends State<VaultUnlockPage>
   final first = FocusNode(), second = FocusNode();
   final scroll = ScrollController();
   late bool existing = AtomicFile(widget.hub.file).exists;
+  bool showPass = false;
+  bool showRepeat = false;
   String error = '';
   String t(String zh, String en) => widget.english ? en : zh;
 
@@ -51,7 +53,13 @@ class _VaultUnlockPageState extends State<VaultUnlockPage>
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       clear();
-      if (mounted && error.isNotEmpty) setState(() => error = '');
+      if (mounted && (error.isNotEmpty || showPass || showRepeat)) {
+        setState(() {
+          error = '';
+          showPass = false;
+          showRepeat = false;
+        });
+      }
     }
   }
 
@@ -103,7 +111,6 @@ class _VaultUnlockPageState extends State<VaultUnlockPage>
       return;
     }
     FocusScope.of(context).unfocus();
-    clear();
     setState(() => error = '');
     final denied = t(
       '无法解锁。请核对口令，或检查资料库是否损坏。',
@@ -124,6 +131,7 @@ class _VaultUnlockPageState extends State<VaultUnlockPage>
             value,
             (peer, code) => verifyLanPeer(owner, peer, code),
           );
+          clear();
         } on FileSystemException {
           if (mounted) setState(() => error = io);
         } catch (_) {
@@ -151,7 +159,7 @@ class _VaultUnlockPageState extends State<VaultUnlockPage>
         autocorrect: false,
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
-        obscureText: true,
+        obscureText: confirm ? !showRepeat : !showPass,
         smartQuotesType: SmartQuotesType.disabled,
         smartDashesType: SmartDashesType.disabled,
         keyboardType: TextInputType.visiblePassword,
@@ -176,6 +184,27 @@ class _VaultUnlockPageState extends State<VaultUnlockPage>
             confirm ? Icons.check : Icons.key_outlined,
             size: 19,
             color: c.inkMuted,
+          ),
+          suffixIcon: IconButton(
+            tooltip: (confirm ? showRepeat : showPass)
+                ? t('隐藏口令', 'Hide passphrase')
+                : t('显示口令', 'Show passphrase'),
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    if (confirm) {
+                      showRepeat = !showRepeat;
+                    } else {
+                      showPass = !showPass;
+                    }
+                  }),
+            icon: Icon(
+              (confirm ? showRepeat : showPass)
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              size: 19,
+              color: c.inkMuted,
+            ),
           ),
           filled: true,
           fillColor: c.surfaceSubtle,

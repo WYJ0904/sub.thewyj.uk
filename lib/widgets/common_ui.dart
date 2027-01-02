@@ -95,15 +95,17 @@ class _MeridianButtonState extends State<MeridianButton> {
     final h = widget.compact ? 34.0 : 42.0;
     final px = widget.compact ? 10.0 : 14.0;
     final radius = widget.compact ? MeridianRadii.sm : MeridianRadii.md;
+    final disableAnim = widget.reducedMotion ||
+        MeridianMotionScope.of(context).isOff;
 
     Widget content = AnimatedScale(
-      scale: (_pressed && !widget.reducedMotion && !MediaQuery.disableAnimationsOf(context)) ? 0.97 : 1.0,
-      duration: MeridianMotion.duration(context,const Duration(milliseconds:90)),
+      scale: (_pressed && !disableAnim) ? 0.97 : 1.0,
+      duration: MeridianMotion.duration(context, const Duration(milliseconds: 90)),
       curve: Curves.easeOutCubic,
       child: AnimatedContainer(
-        duration: MeridianMotion.duration(context,const Duration(milliseconds:120)),
-        height: h,
-        padding: EdgeInsets.symmetric(horizontal: px),
+        duration: MeridianMotion.duration(context, const Duration(milliseconds: 120)),
+        constraints: BoxConstraints(minHeight: h),
+        padding: EdgeInsets.symmetric(horizontal: px, vertical: 6),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(radius),
@@ -126,7 +128,7 @@ class _MeridianButtonState extends State<MeridianButton> {
                   fontSize: widget.compact ? 13 : 14,
                   fontWeight: widget.primary ? FontWeight.w600 : FontWeight.w400,
                   color: fg,
-                  height: 1.0,
+                  height: 1.15,
                 ),
               ),
             ),
@@ -139,19 +141,20 @@ class _MeridianButtonState extends State<MeridianButton> {
       content = SizedBox(width: double.infinity, child: content);
     }
 
-    return MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() {
-        _hovered = false;
-        _pressed = false;
-      }),
-      child: GestureDetector(
-        onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-        onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onPressed,
-        child: content,
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          mouseCursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onHover: (v) => setState(() => _hovered = v),
+          onHighlightChanged: (v) => setState(() => _pressed = v),
+          onTap: widget.onPressed,
+          child: content,
+        ),
       ),
     );
   }
@@ -174,7 +177,7 @@ class OutboundSegmentControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = MeridianColors.of(context);
     return Container(
-      height: compact ? 34 : 40,
+      constraints: BoxConstraints(minHeight: compact ? 34 : 40),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: c.surfaceSubtle,
@@ -214,30 +217,38 @@ class _SegmentOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = MeridianColors.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: MeridianMotion.duration(context),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? c.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(MeridianRadii.sm - 1),
-            border: Border.all(
-              color: selected ? c.hairlineStrong : Colors.transparent,
-              width: 1,
+    final br = BorderRadius.circular(MeridianRadii.sm - 1);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: br,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: MeridianMotion.duration(context),
+            curve: Curves.easeOutCubic,
+            constraints: BoxConstraints(minHeight: compact ? 28 : 34),
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? c.surface : Colors.transparent,
+              borderRadius: br,
+              border: Border.all(
+                color: selected ? c.hairlineStrong : Colors.transparent,
+                width: 1,
+              ),
             ),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: compact ? 12.5 : 13.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? c.accent : c.inkBody,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: compact ? 12.5 : 13.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? c.accent : c.inkBody,
+              ),
             ),
           ),
         ),
@@ -568,30 +579,40 @@ class UiModeToggle extends StatelessWidget {
 
     Widget buildOption(UiMode mode) {
       final selected = mode == value;
-      final item = MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onChanged(mode),
-          child: AnimatedContainer(
-            duration: duration,
-            curve: Curves.easeOutCubic,
-            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? c.surface : Colors.transparent,
-              borderRadius: BorderRadius.circular(MeridianRadii.sm - 1),
-
-            ),
-            child: Text(
-              compact ? mode.shortLabel : mode.label,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                fontSize: compact ? 13 : 14,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? c.accent : c.inkBody,
-                height: 1.05,
+      final br = BorderRadius.circular(MeridianRadii.sm - 1);
+      final text = compact ? mode.shortLabel : mode.label;
+      final item = Semantics(
+        button: true,
+        selected: selected,
+        label: text,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: br,
+            onTap: () => onChanged(mode),
+            child: AnimatedContainer(
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              constraints: BoxConstraints(minHeight: compact ? 32 : 40),
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 8 : 12,
+                vertical: 4,
+              ),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected ? c.surface : Colors.transparent,
+                borderRadius: br,
+              ),
+              child: Text(
+                text,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: compact ? 13 : 14,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? c.accent : c.inkBody,
+                  height: 1.1,
+                ),
               ),
             ),
           ),
@@ -603,7 +624,7 @@ class UiModeToggle extends StatelessWidget {
     return Semantics(
       label: '界面模式切换',
       child: Container(
-        height: compact ? 36 : 44,
+        constraints: BoxConstraints(minHeight: compact ? 36 : 44),
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           color: c.surfaceRaised,
@@ -727,40 +748,46 @@ class MeridianFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = MeridianColors.of(context);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: height,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: selected ? c.accentSoft : c.surface,
-            borderRadius: BorderRadius.circular(MeridianRadii.sm),
-            border: Border.all(
-              color: selected ? c.accent : c.hairline,
-              width: 1,
+    final br = BorderRadius.circular(MeridianRadii.sm);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label.isEmpty ? null : label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: br,
+          onTap: onTap,
+          child: Container(
+            constraints: BoxConstraints(minHeight: height),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: selected ? c.accentSoft : c.surface,
+              borderRadius: br,
+              border: Border.all(
+                color: selected ? c.accent : c.hairline,
+                width: 1,
+              ),
             ),
-          ),
-          child: Center(
-            widthFactor: 1.0,
-            child: labelWidget ?? Text(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            style: monospace
-                ? monoStyle(
-                    context,
-                    size: 11.5,
-                    weight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected ? c.accent : c.inkBody,
-                  )
-                : TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    color: selected ? c.accent : c.inkBody,
-                  ),
+            child: Center(
+              widthFactor: 1.0,
+              child: labelWidget ?? Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: monospace
+                    ? monoStyle(
+                        context,
+                        size: 11.5,
+                        weight: selected ? FontWeight.w600 : FontWeight.w400,
+                        color: selected ? c.accent : c.inkBody,
+                      )
+                    : TextStyle(
+                        fontSize: 12,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                        color: selected ? c.accent : c.inkBody,
+                      ),
+              ),
             ),
           ),
         ),
@@ -851,20 +878,22 @@ Future<T?> showMeridianModal<T>({
   required WidgetBuilder builder,
   double maxWidth = 620,
   double maxHeightFactor = 0.84,
-  bool reducedMotion = false,
+  bool? reducedMotion,
 }) {
   final size = MediaQuery.sizeOf(context);
   final useDialog = size.width >= 720;
   final c = MeridianColors.of(context);
+  final effectiveReduced =
+      reducedMotion ?? MeridianMotionScope.of(context).isReducedOrOff;
 
   if (useDialog) {
     return showGeneralDialog<T>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: '关闭弹窗',
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black.withValues(alpha: c.isDark ? 0.56 : 0.34),
       transitionDuration:
-          reducedMotion ? Duration.zero : MeridianMotion.modal,
+          effectiveReduced ? Duration.zero : MeridianMotion.modal,
       pageBuilder: (ctx, _, _) {
         return Center(
           child: Padding(
@@ -891,7 +920,7 @@ Future<T?> showMeridianModal<T>({
         );
       },
       transitionBuilder: (ctx, anim, _, child) {
-        if (reducedMotion) return child;
+        if (effectiveReduced) return child;
         final curved =
             CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
         return FadeTransition(
@@ -912,7 +941,12 @@ Future<T?> showMeridianModal<T>({
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
-    sheetAnimationStyle: reducedMotion ? AnimationStyle.noAnimation : const AnimationStyle(duration:MeridianMotion.layout,reverseDuration:MeridianMotion.feedback),
+    sheetAnimationStyle: effectiveReduced
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: MeridianMotion.layout,
+            reverseDuration: MeridianMotion.feedback,
+          ),
     builder: (ctx) {
       final bottomInset = MediaQuery.paddingOf(ctx).bottom;
       return Container(

@@ -103,9 +103,16 @@ class _ProvidersViewState extends State<ProvidersView> {
       );
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.escape && focus.hasFocus) {
-      clear();
-      focus.unfocus();
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (focus.hasFocus) {
+        if (search.text.isNotEmpty) {
+          clear();
+        } else {
+          focus.unfocus();
+        }
+        return KeyEventResult.handled;
+      }
+      widget.onBack();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -725,8 +732,8 @@ class _ProviderLine extends StatelessWidget {
           Row(
             children: [
               Expanded(child: summary),
-              SizedBox(
-                width: 164,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 164),
                 child: Align(alignment: Alignment.centerRight, child: controls),
               ),
             ],

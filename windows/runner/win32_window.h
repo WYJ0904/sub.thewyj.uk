@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
@@ -12,10 +13,13 @@
 // rendering and input handling
 class Win32Window {
  public:
+  static constexpr const wchar_t kWindowClassName[] =
+      L"MERIDIAN_RUNNER_WIN32_WINDOW";
+
   struct Point {
-    unsigned int x;
-    unsigned int y;
-    Point(unsigned int x, unsigned int y) : x(x), y(y) {}
+    int x;
+    int y;
+    Point(int x, int y) : x(x), y(y) {}
   };
 
   struct Size {
@@ -51,6 +55,10 @@ class Win32Window {
 
   // If true, closing this window will quit the application.
   void SetQuitOnClose(bool quit_on_close);
+
+  // Explicitly overrides the title bar dark mode, or pass std::nullopt to
+  // follow the Windows system theme.
+  void SetDarkTitleBar(std::optional<bool> dark_mode);
 
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
@@ -91,6 +99,7 @@ class Win32Window {
   static void UpdateTheme(HWND const window);
 
   bool quit_on_close_ = false;
+  std::optional<bool> dark_mode_override_;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

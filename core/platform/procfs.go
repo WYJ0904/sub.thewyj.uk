@@ -17,7 +17,7 @@ var netIndexOfLocal = -1
 var netIndexOfUid = -1
 
 func QuerySocketUidFromProcFs(source, _ net.Addr) int {
-	if netIndexOfLocal < 0 || netIndexOfUid < 0 {
+	if source == nil || netIndexOfLocal < 0 || netIndexOfUid < 0 {
 		return -1
 	}
 

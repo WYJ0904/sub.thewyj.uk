@@ -7,7 +7,6 @@ import '../models/app_state.dart';
 import '../widgets/ui_slice.dart';
 import '../widgets/window_close_prompt.dart';
 import '../models/mock_data.dart';
-import '../models/ui_preferences.dart';
 import '../screens/home_screen.dart';
 import '../screens/logs_screen.dart';
 import '../screens/more_screen.dart';
@@ -322,23 +321,41 @@ class _AppShellState extends State<AppShell> {
             width >= 760 && (!isMobilePlatform || size.shortestSide >= 600);
         final autoCollapse = width < 960;
         final collapsed = isDesktop && (autoCollapse || state.sidebarCollapsed);
-        final level=MediaQuery.disableAnimationsOf(context)&&!state.motionPreference.isOff
-            ? MotionPreference.reduced : state.motionPreference;
-        final reducedMotion=level.isReducedOrOff;
-        final animDuration = level.isOff ? Duration.zero :
-            reducedMotion?MeridianMotion.reducedFeedback:MeridianMotion.feedback;
+        final level = MeridianMotionScope.of(context);
+        final reducedMotion = level.isReducedOrOff;
+        final animDuration = level.isOff
+            ? Duration.zero
+            : reducedMotion
+            ? MeridianMotion.reducedFeedback
+            : MeridianMotion.feedback;
 
         void jumpTab(NavTab tab) {
           if (_moreOpen) setState(() => _moreOpen = false);
           state.setTab(tab);
         }
 
-        return MeridianMotionScope(level:level,child:MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(disableAnimations: reducedMotion),
-          child: Theme(
-            data: reducedMotion ? Theme.of(context).copyWith(splashFactory: NoSplash.splashFactory) : Theme.of(context),
-            child: CallbackShortcuts(
+        final isSecondaryTab =
+            state.currentTab == NavTab.rules ||
+            state.currentTab == NavTab.networkDns ||
+            state.currentTab == NavTab.overrides ||
+            state.currentTab == NavTab.logs ||
+            state.currentTab == NavTab.settings ||
+            state.currentTab == NavTab.tools;
+        final canRootPop = isDesktop || (!_moreOpen && state.currentTab == NavTab.home);
+
+        return PopScope(
+          canPop: canRootPop,
+          onPopInvokedWithResult: (popped, _) {
+            if (popped || isDesktop) return;
+            if (_moreOpen) {
+              setState(() => _moreOpen = false);
+            } else if (isSecondaryTab) {
+              setState(() => _moreOpen = true);
+            } else if (state.currentTab != NavTab.home) {
+              state.setTab(NavTab.home);
+            }
+          },
+          child: CallbackShortcuts(
             bindings: {
               if (_moreOpen)
                 const SingleActivator(LogicalKeyboardKey.escape): () => setState(() => _moreOpen = false),
@@ -481,54 +498,78 @@ class _AppShellState extends State<AppShell> {
                     UiSlice(
                       listenable:state,
                       select:()=>state.toastMessage,
-                      builder:(context,_)=>state.toastMessage.isEmpty ? const SizedBox.shrink() : Positioned(
-                        right: isDesktop ? 20 : 14,
-                        bottom: isDesktop
-                            ? 16
-                            : 70 + MediaQuery.paddingOf(context).bottom,
-                        child: GestureDetector(
-                          onTap: state.clearToast,
-                          child: Container(
-                            constraints: BoxConstraints(
-                              maxWidth: isDesktop ? 360 : width - 28,
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: c.ink,
-                              borderRadius: BorderRadius.circular(
-                                MeridianRadii.sm,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: EmojiText(
-                                    state.toastMessage,
-                                    emojiSize: 13,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: c.canvas,
+                      builder: (context, _) => state.toastMessage.isEmpty
+                          ? const SizedBox.shrink()
+                          : Positioned(
+                              right: isDesktop ? 20 : 14,
+                              bottom: isDesktop
+                                  ? 16
+                                  : 70 + MediaQuery.paddingOf(context).bottom,
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Material(
+                                  color: c.ink,
+                                  borderRadius: BorderRadius.circular(
+                                    MeridianRadii.sm,
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(
+                                      MeridianRadii.sm,
+                                    ),
+                                    onTap: state.clearToast,
+                                    child: Container(
+                                      constraints: BoxConstraints(
+                                        maxWidth: isDesktop ? 360 : width - 28,
+                                      ),
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        6,
+                                        4,
+                                        6,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: EmojiText(
+                                              state.toastMessage,
+                                              emojiSize: 13,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: c.canvas,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          IconButton(
+                                            tooltip: '关闭提示',
+                                            visualDensity: VisualDensity.compact,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 28,
+                                              minHeight: 28,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                            onPressed: state.clearToast,
+                                            icon: Icon(
+                                              Icons.close,
+                                              size: 14,
+                                              color: c.canvas,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Icon(Icons.close, size: 13, color: c.canvas),
-                              ],
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                 ),
               ),
             ),
-          )),
-        ));
+          ),
+        );
       },
     );
   }
@@ -804,8 +845,11 @@ class _RailItem extends StatelessWidget {
             child: AnimatedContainer(
               duration: MeridianMotion.duration(context),
               curve: MeridianMotion.curve,
-              height: 40,
-              padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 12),
+              constraints: const BoxConstraints(minHeight: 40),
+              padding: EdgeInsets.symmetric(
+                horizontal: collapsed ? 0 : 12,
+                vertical: 6,
+              ),
               decoration: BoxDecoration(
                 color: selected ? c.surfaceRaised : Colors.transparent,
                 borderRadius: BorderRadius.circular(6),
@@ -880,34 +924,45 @@ class _MobileBottomBar extends StatelessWidget {
         children: [
           for (final tab in MobileRootTab.values)
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onSelect(tab),
-                child: SizedBox(
-                  height: 46,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        _icon(tab, tab == current),
-                        size: 20,
-                        color: tab == current ? c.accent : c.inkMuted,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        tab.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: tab == current
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: tab == current ? c.accent : c.inkMuted,
-                          height: 1.05,
+              child: Semantics(
+                button: true,
+                selected: tab == current,
+                label: tab.label,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: () => onSelect(tab),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 46),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _icon(tab, tab == current),
+                              size: 20,
+                              color: tab == current ? c.accent : c.inkMuted,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              tab.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: tab == current
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: tab == current ? c.accent : c.inkMuted,
+                                height: 1.05,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),

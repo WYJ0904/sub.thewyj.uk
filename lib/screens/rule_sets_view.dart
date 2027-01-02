@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/backend_state.dart';
@@ -182,7 +183,11 @@ class _RuleSetsViewState extends State<RuleSetsView> {
       onPopInvokedWithResult: (done, _) {
         if (!done) widget.back();
       },
-      child: CustomScrollView(
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): widget.back,
+        },
+        child: CustomScrollView(
         slivers: [
           SliverPadding(
             padding: EdgeInsets.fromLTRB(pad, wide ? 20 : 8, pad, 0),
@@ -493,6 +498,7 @@ class _RuleSetsViewState extends State<RuleSetsView> {
             ),
           const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
+      ),
       ),
     );
   }

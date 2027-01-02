@@ -105,6 +105,7 @@ class _SpeedChartPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(size.width - tp.width, topPad + 2));
+    tp.dispose();
 
     Path buildLine(List<double> values) {
       final path = Path();

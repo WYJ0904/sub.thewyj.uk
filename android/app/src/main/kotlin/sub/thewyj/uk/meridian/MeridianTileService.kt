@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
@@ -11,8 +13,10 @@ import android.service.quicksettings.TileService
  * Android Quick Settings tile synced strictly to real [VpnRuntimeState].
  */
 class MeridianTileService : TileService() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private val stateListener: (VpnRunState, String) -> Unit = { state, _ ->
-        updateTile(state)
+        mainHandler.post { updateTile(state) }
     }
 
     override fun onStartListening() {
@@ -28,11 +32,9 @@ class MeridianTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (VpnRuntimeState.runState == VpnRunState.STARTED) {
-            val stopIntent = Intent(this, MeridianVpnService::class.java).apply {
-                action = MeridianVpnService.ACTION_STOP
-            }
-            startService(stopIntent)
+        val state = VpnRuntimeState.runState
+        if (state == VpnRunState.STARTED || state == VpnRunState.STARTING) {
+            MeridianVpnService.requestStop(applicationContext)
             return
         }
         openToggleActivity()
@@ -40,16 +42,18 @@ class MeridianTileService : TileService() {
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun openToggleActivity() {
+        val token = VpnRuntimeState.issueInternalIntentToken()
         val intent = Intent(this, MainActivity::class.java).apply {
             action = MainActivity.ACTION_TOGGLE_VPN
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_INTERNAL_TOKEN, token)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pending = PendingIntent.getActivity(
                 this,
                 4002,
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             startActivityAndCollapse(pending)
         } else {

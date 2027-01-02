@@ -24,6 +24,7 @@ class UpdatePlatformInfo {
     this.androidSdkInt,
     this.signingCertSha256 = '',
     this.supportedAbis = const [],
+    this.noBackupUpdatesDir = '',
   });
 
   final String platform; // 'windows' | 'android' | 'unsupported'
@@ -33,6 +34,18 @@ class UpdatePlatformInfo {
   final int? androidSdkInt;
   final String signingCertSha256;
   final List<String> supportedAbis;
+  final String noBackupUpdatesDir;
+}
+
+/// Optional capability interface allowing verified Android installer handoff
+/// with an explicit expected SHA-256 digest without breaking existing
+/// `implements UpdatePlatformAdapter` test stubs.
+abstract interface class VerifiedAndroidInstallerAdapter {
+  Future<({bool ok, AppUpdateErrorCode errorCode, String message})>
+  launchAndroidInstallerVerified(
+    String apkPath, {
+    required String expectedSha256,
+  });
 }
 
 /// Abstract native bridge so Windows & Android installers can be mocked cleanly
@@ -58,49 +71,87 @@ abstract interface class UpdatePlatformAdapter {
 
 /// Default production adapter talking to Android's `sub.thewyj.uk.meridian/app_update`
 /// MethodChannel and Windows Inno Setup shell execution (no silent elevation bypass).
-class DefaultUpdatePlatformAdapter implements UpdatePlatformAdapter {
+class DefaultUpdatePlatformAdapter
+    implements UpdatePlatformAdapter, VerifiedAndroidInstallerAdapter {
   DefaultUpdatePlatformAdapter({
     this.channel = const MethodChannel('sub.thewyj.uk.meridian/app_update'),
   });
 
   final MethodChannel channel;
+  String? _androidNoBackupUpdatesDir;
+
+  static final RegExp _uninstallerPattern = RegExp(
+    r'^unins\d{3}\.exe$',
+    caseSensitive: false,
+  );
 
   @override
   Future<UpdatePlatformInfo> detectPlatform() async {
     if (Platform.isAndroid) {
       try {
         final info = await channel.invokeMapMethod<String, dynamic>('getAppInfo');
-        final abis = (info?['abis'] as List?)
+        if (info == null) {
+          return const UpdatePlatformInfo(
+            platform: 'unsupported',
+            arch: 'unknown',
+            variant: 'apk',
+          );
+        }
+        final noBackupDir = (info['noBackupUpdatesDir'] as String?)?.trim() ?? '';
+        if (noBackupDir.isNotEmpty) {
+          _androidNoBackupUpdatesDir = noBackupDir;
+        }
+        final abis = (info['abis'] as List?)
                 ?.map((e) => e.toString().trim().toLowerCase())
                 .where((e) => e.isNotEmpty)
                 .toList(growable: false) ??
             const <String>[];
+        if (abis.isEmpty) {
+          return const UpdatePlatformInfo(
+            platform: 'unsupported',
+            arch: 'unknown',
+            variant: 'apk',
+          );
+        }
         final primaryAbi = abis.firstWhere(
           (a) => a == 'arm64-v8a' || a == 'x86_64',
-          orElse: () => abis.isNotEmpty ? abis.first : 'arm64-v8a',
+          orElse: () => abis.first,
         );
         return UpdatePlatformInfo(
           platform: 'android',
           arch: primaryAbi,
           variant: 'apk',
-          packageName: (info?['packageName'] as String?) ?? 'sub.thewyj.uk.meridian',
-          androidSdkInt: (info?['sdkInt'] as num?)?.toInt(),
+          packageName: (info['packageName'] as String?) ?? 'sub.thewyj.uk.meridian',
+          androidSdkInt: (info['sdkInt'] as num?)?.toInt(),
           signingCertSha256:
-              ((info?['signingCertSha256'] as String?) ?? '').toLowerCase(),
+              ((info['signingCertSha256'] as String?) ?? '').toLowerCase(),
           supportedAbis: abis,
+          noBackupUpdatesDir: noBackupDir,
         );
       } catch (_) {
+        // Fail closed when native Android info cannot be queried.
         return const UpdatePlatformInfo(
-          platform: 'android',
-          arch: 'arm64-v8a',
+          platform: 'unsupported',
+          arch: 'unknown',
           variant: 'apk',
-          packageName: 'sub.thewyj.uk.meridian',
         );
       }
     }
     if (Platform.isWindows) {
       final exeDir = File(Platform.resolvedExecutable).parent;
-      final isInstaller = File('${exeDir.path}\\unins000.exe').existsSync();
+      var isInstaller = false;
+      try {
+        for (final entity in exeDir.listSync(followLinks: false)) {
+          if (entity is! File) continue;
+          final base = entity.uri.pathSegments.last;
+          if (_uninstallerPattern.hasMatch(base)) {
+            isInstaller = true;
+            break;
+          }
+        }
+      } catch (_) {
+        isInstaller = File('${exeDir.path}\\unins000.exe').existsSync();
+      }
       return UpdatePlatformInfo(
         platform: 'windows',
         arch: 'x64',
@@ -118,16 +169,20 @@ class DefaultUpdatePlatformAdapter implements UpdatePlatformAdapter {
   Future<Directory> stagingDirectory() async {
     if (Platform.isAndroid) {
       final sep = Platform.pathSeparator;
-      final dir = Directory('${Directory.systemTemp.parent.path}${sep}no_backup${sep}updates');
+      final dirPath = (_androidNoBackupUpdatesDir != null &&
+              _androidNoBackupUpdatesDir!.isNotEmpty)
+          ? _androidNoBackupUpdatesDir!
+          : '${Directory.systemTemp.parent.path}${sep}no_backup${sep}updates';
+      final dir = Directory(dirPath);
       await dir.create(recursive: true);
       return dir;
     }
     if (Platform.isWindows) {
       final localAppData = Platform.environment['LOCALAPPDATA'];
-      final base = (localAppData != null && localAppData.isNotEmpty)
-          ? '$localAppData\\Meridian\\updates'
-          : '${Directory.systemTemp.path}\\Meridian\\updates';
-      final dir = Directory(base);
+      if (localAppData == null || localAppData.trim().isEmpty) {
+        throw StateError('LOCALAPPDATA 未设置，拒绝使用不安全的共享临时目录暂存安装包');
+      }
+      final dir = Directory('$localAppData\\Meridian\\updates');
       await dir.create(recursive: true);
       return dir;
     }
@@ -197,10 +252,20 @@ class DefaultUpdatePlatformAdapter implements UpdatePlatformAdapter {
 
   @override
   Future<({bool ok, AppUpdateErrorCode errorCode, String message})>
-  launchAndroidInstaller(String apkPath) async {
+  launchAndroidInstaller(String apkPath) =>
+      launchAndroidInstallerVerified(apkPath, expectedSha256: '');
+
+  @override
+  Future<({bool ok, AppUpdateErrorCode errorCode, String message})>
+  launchAndroidInstallerVerified(
+    String apkPath, {
+    required String expectedSha256,
+  }) async {
     try {
       final res = await channel.invokeMapMethod<String, dynamic>('installApk', {
         'apkPath': apkPath,
+        if (expectedSha256.isNotEmpty)
+          'expectedSha256': expectedSha256.toLowerCase(),
       });
       if (res == null) {
         return (
@@ -277,6 +342,14 @@ class DefaultUpdatePlatformAdapter implements UpdatePlatformAdapter {
 /// - Rejects downgrades, same-version reinstalls, architecture mismatches,
 ///   corrupt files, size mismatches, and tampered Android signer certificates.
 /// - Never blocks app startup or proxy connectivity on check failures.
+enum _ActiveUpdateOp {
+  none,
+  checking,
+  downloading,
+  verifying,
+  installing,
+}
+
 class AppUpdateService extends ChangeNotifier {
   AppUpdateService({
     required SemanticAppVersion currentVersion,
@@ -284,6 +357,7 @@ class AppUpdateService extends ChangeNotifier {
     UpdatePlatformAdapter? platformAdapter,
     http.Client Function()? httpClientFactory,
     this.beforeInstallReleaseTakeover,
+    this.afterWindowsInstallerLaunched,
     DateTime Function()? clock,
   })  : _adapter = platformAdapter ?? DefaultUpdatePlatformAdapter(),
         _httpClientFactory = httpClientFactory ?? http.Client.new,
@@ -298,10 +372,13 @@ class AppUpdateService extends ChangeNotifier {
           variant: Platform.isAndroid ? 'apk' : 'installer',
         );
 
+  static const Duration _chunkInactivityTimeout = Duration(seconds: 30);
+
   final AppUpdateConfig config;
   final UpdatePlatformAdapter _adapter;
   final http.Client Function() _httpClientFactory;
   final Future<void> Function()? beforeInstallReleaseTakeover;
+  final Future<void> Function()? afterWindowsInstallerLaunched;
   final DateTime Function() _clock;
 
   final Ed25519 _ed25519 = Ed25519();
@@ -312,6 +389,7 @@ class AppUpdateService extends ChangeNotifier {
   UpdatePlatformInfo? _platformInfo;
   SignedReleaseManifest? _verifiedManifest;
   http.Client? _activeClient;
+  _ActiveUpdateOp _activeOp = _ActiveUpdateOp.none;
   bool _cancelRequested = false;
   bool _coldStartChecked = false;
   bool _disposed = false;
@@ -333,12 +411,23 @@ class AppUpdateService extends ChangeNotifier {
   /// installer/APK for the current platform and CPU architecture.
   Future<AppUpdateState> checkForUpdates({bool manual = true}) async {
     if (_disposed) return _state;
-    if (_state.isChecking || _state.isDownloading) return _state;
+    if (_activeOp != _ActiveUpdateOp.none) return _state;
+    _activeOp = _ActiveUpdateOp.checking;
 
     _cancelRequested = false;
-    final info = await _adapter.detectPlatform();
+    UpdatePlatformInfo info;
+    try {
+      info = await _adapter.detectPlatform();
+    } catch (e) {
+      _activeOp = _ActiveUpdateOp.none;
+      return _fail(
+        AppUpdateErrorCode.unsupportedPlatform,
+        '检测平台信息失败：${LogRedactor.sanitizeError(e)}',
+      );
+    }
     _platformInfo = info;
     if (info.platform == 'unsupported') {
+      _activeOp = _ActiveUpdateOp.none;
       _updateState(
         _state.copyWith(
           status: AppUpdateStatus.failed,
@@ -409,8 +498,9 @@ class AppUpdateService extends ChangeNotifier {
       final notes = (decoded['body'] as String?) ?? '';
       final publishedAt = (decoded['published_at'] as String?) ?? '';
 
-      // Quick version check before downloading manifests: reject equal/older.
-      if (releaseVer.compareTo(_state.currentVersion) <= 0) {
+      // Quick version check before downloading manifests: only short-circuit
+      // strictly older tags; equal tags still check manifest buildNumber!
+      if (releaseVer.compareTo(_state.currentVersion) < 0) {
         _verifiedManifest = null;
         _updateState(
           _state.copyWith(
@@ -487,6 +577,26 @@ class AppUpdateService extends ChangeNotifier {
         );
       }
       if (!manifestVersion.isStrictlyNewerThan(_state.currentVersion)) {
+        if (manifestVersion == _state.currentVersion) {
+          _verifiedManifest = null;
+          _updateState(
+            _state.copyWith(
+              status: AppUpdateStatus.upToDate,
+              latestVersion: manifestVersion,
+              releaseTag: manifest.tag,
+              releaseNotes: manifest.notes.isNotEmpty ? manifest.notes : notes,
+              publishedAt: manifest.publishedAt.isNotEmpty
+                  ? manifest.publishedAt
+                  : publishedAt,
+              clearSelectedAsset: true,
+              manifestVerified: false,
+              errorCode: AppUpdateErrorCode.none,
+              errorMessage: '',
+              checkedAt: _clock().toUtc(),
+            ),
+          );
+          return _state;
+        }
         return _fail(
           AppUpdateErrorCode.downgradeRejected,
           '签名清单版本 (${manifestVersion.displayVersion}) 不高于当前版本 (${_state.currentVersion.displayVersion})，已拒绝降级',
@@ -499,6 +609,24 @@ class AppUpdateService extends ChangeNotifier {
           AppUpdateErrorCode.archMismatch,
           '未找到匹配当前平台 (${info.platform} / ${info.arch} / ${info.variant}) 的官方安装包',
         );
+      }
+      if (info.platform == 'android') {
+        if (selected.minAndroidSdk != null &&
+            info.androidSdkInt != null &&
+            info.androidSdkInt! < selected.minAndroidSdk!) {
+          return _fail(
+            AppUpdateErrorCode.apkVersionRejected,
+            '该更新要求 Android API ${selected.minAndroidSdk} 及以上，当前设备 API ${info.androidSdkInt}',
+          );
+        }
+        if (selected.versionCode != null &&
+            _state.currentVersion.buildNumber > 0 &&
+            selected.versionCode! <= _state.currentVersion.buildNumber) {
+          return _fail(
+            AppUpdateErrorCode.downgradeRejected,
+            'APK versionCode (${selected.versionCode}) 不高于当前构建号 (${_state.currentVersion.buildNumber})，已拒绝降级',
+          );
+        }
       }
       final assetUri = Uri.tryParse(selected.downloadUrl);
       if (assetUri == null || !config.isAllowedUri(assetUri) || !selected.isSafeFileName) {
@@ -530,18 +658,21 @@ class AppUpdateService extends ChangeNotifier {
     } on _UpdateCancelledException {
       return _markCancelled();
     } on _UpdateHttpException catch (e) {
+      if (_cancelRequested) return _markCancelled();
       return _fail(
         e.code,
         e.message,
         recoveryHint: manual ? '请检查网络后点击重试。' : '',
       );
     } catch (e) {
+      if (_cancelRequested) return _markCancelled();
       return _fail(
         AppUpdateErrorCode.networkError,
         '检查更新失败：${LogRedactor.sanitizeError(e)}',
         recoveryHint: manual ? '请检查网络连接后重试；此错误不影响当前代理使用。' : '',
       );
     } finally {
+      _activeOp = _ActiveUpdateOp.none;
       if (identical(_activeClient, client)) _activeClient = null;
       client.close();
     }
@@ -551,6 +682,7 @@ class AppUpdateService extends ChangeNotifier {
   /// directory with streaming SHA-256 verification and live progress updates.
   Future<AppUpdateState> downloadSelectedAsset() async {
     if (_disposed) return _state;
+    if (_activeOp != _ActiveUpdateOp.none) return _state;
     final asset = _state.selectedAsset;
     final manifest = _verifiedManifest;
     if (asset == null || manifest == null || !_state.manifestVerified) {
@@ -559,7 +691,6 @@ class AppUpdateService extends ChangeNotifier {
         '请先完成更新检查与签名清单验证',
       );
     }
-    if (_state.isDownloading) return _state;
 
     final startUri = Uri.tryParse(asset.downloadUrl);
     if (startUri == null || !config.isAllowedUri(startUri) || !asset.isSafeFileName) {
@@ -575,10 +706,22 @@ class AppUpdateService extends ChangeNotifier {
       );
     }
 
+    _activeOp = _ActiveUpdateOp.downloading;
     _cancelRequested = false;
-    final dir = await _adapter.stagingDirectory();
+    Directory dir;
+    try {
+      dir = await _adapter.stagingDirectory();
+      await _pruneOldStagingFiles(dir, keepName: asset.name);
+    } catch (e) {
+      _activeOp = _ActiveUpdateOp.none;
+      return _fail(
+        AppUpdateErrorCode.unsupportedPlatform,
+        '创建更新暂存目录失败：${LogRedactor.sanitizeError(e)}',
+      );
+    }
     final finalFile = File('${dir.path}${Platform.pathSeparator}${asset.name}');
     final partFile = File('${finalFile.path}.part');
+    final bakFile = File('${finalFile.path}.bak');
 
     _updateState(
       _state.copyWith(
@@ -601,10 +744,19 @@ class AppUpdateService extends ChangeNotifier {
 
       var received = 0;
       final startedAt = _clock();
+      final deadline = startedAt.add(config.downloadTimeout);
       var lastEmit = startedAt;
 
-      await for (final chunk in response.stream.timeout(config.downloadTimeout)) {
+      await for (final chunk
+          in response.stream.timeout(_chunkInactivityTimeout)) {
         if (_cancelRequested) throw const _UpdateCancelledException();
+        final now = _clock();
+        if (now.isAfter(deadline)) {
+          throw const _UpdateHttpException(
+            AppUpdateErrorCode.networkError,
+            '下载总耗时超过安全期限，已中止',
+          );
+        }
         received += chunk.length;
         if (received > asset.size || received > config.maxDownloadBytes) {
           throw const _UpdateHttpException(
@@ -614,7 +766,6 @@ class AppUpdateService extends ChangeNotifier {
         }
         sink.add(chunk);
         shaConverter.add(chunk);
-        final now = _clock();
         if (now.difference(lastEmit).inMilliseconds >= 100 || received == asset.size) {
           final elapsedSec = now.difference(startedAt).inMilliseconds / 1000.0;
           final bps = elapsedSec > 0 ? received / elapsedSec : 0.0;
@@ -636,6 +787,8 @@ class AppUpdateService extends ChangeNotifier {
       sink = null;
       shaConverter.close();
 
+      if (_cancelRequested) throw const _UpdateCancelledException();
+
       if (received != asset.size) {
         await _safeDelete(partFile);
         return _fail(
@@ -645,6 +798,7 @@ class AppUpdateService extends ChangeNotifier {
         );
       }
 
+      _activeOp = _ActiveUpdateOp.verifying;
       _updateState(
         _state.copyWith(
           status: AppUpdateStatus.verifying,
@@ -665,10 +819,26 @@ class AppUpdateService extends ChangeNotifier {
         );
       }
 
-      if (await finalFile.exists()) {
-        await finalFile.delete();
+      // Non-destructive atomic swap: preserve previous file in `.bak` until rename succeeds.
+      var movedOldToBak = false;
+      try {
+        if (await finalFile.exists()) {
+          await _safeDelete(bakFile);
+          await finalFile.rename(bakFile.path);
+          movedOldToBak = true;
+        }
+        await partFile.rename(finalFile.path);
+        if (movedOldToBak) {
+          await _safeDelete(bakFile);
+        }
+      } catch (e) {
+        if (movedOldToBak && !await finalFile.exists() && await bakFile.exists()) {
+          try {
+            await bakFile.rename(finalFile.path);
+          } catch (_) {}
+        }
+        rethrow;
       }
-      await partFile.rename(finalFile.path);
 
       // On Android, verify package name, versionCode, signer cert, and ABI right away.
       if (_state.platform == 'android') {
@@ -677,15 +847,23 @@ class AppUpdateService extends ChangeNotifier {
         final expectedCert = asset.signingCertSha256.isNotEmpty
             ? asset.signingCertSha256
             : info.signingCertSha256;
+        final minVersionCode = asset.versionCode != null &&
+                asset.versionCode! > _state.currentVersion.buildNumber
+            ? asset.versionCode!
+            : _state.currentVersion.buildNumber + 1;
         final apkCheck = await _adapter.verifyAndroidApk(
           apkPath: finalFile.path,
           expectedPackageName: asset.packageName.isNotEmpty
               ? asset.packageName
               : info.packageName,
-          minVersionCode: _state.currentVersion.buildNumber + 1,
+          minVersionCode: minVersionCode,
           expectedCertSha256: expectedCert,
           expectedArch: info.arch,
         );
+        if (_cancelRequested) {
+          await _safeDelete(finalFile);
+          return _markCancelled();
+        }
         if (!apkCheck.ok) {
           await _safeDelete(finalFile);
           return _fail(
@@ -694,6 +872,11 @@ class AppUpdateService extends ChangeNotifier {
             recoveryHint: '已拒绝安装该 APK；请确认使用官方同签名正式版本。',
           );
         }
+      }
+
+      if (_cancelRequested) {
+        await _safeDelete(finalFile);
+        return _markCancelled();
       }
 
       _updateState(
@@ -715,17 +898,20 @@ class AppUpdateService extends ChangeNotifier {
       await sink?.close();
       sink = null;
       await _safeDelete(partFile);
+      if (_cancelRequested) return _markCancelled();
       return _fail(e.code, e.message, recoveryHint: '请点击重试重新下载。');
     } catch (e) {
       await sink?.close();
       sink = null;
       await _safeDelete(partFile);
+      if (_cancelRequested) return _markCancelled();
       return _fail(
         AppUpdateErrorCode.networkError,
         '下载更新失败：${LogRedactor.sanitizeError(e)}',
         recoveryHint: '请检查网络后点击重试。',
       );
     } finally {
+      _activeOp = _ActiveUpdateOp.none;
       await sink?.close();
       if (identical(_activeClient, client)) _activeClient = null;
       client.close();
@@ -755,6 +941,7 @@ class AppUpdateService extends ChangeNotifier {
   /// OS installer (no silent elevation or permission bypass).
   Future<AppUpdateState> installUpdate() async {
     if (_disposed) return _state;
+    if (_activeOp != _ActiveUpdateOp.none) return _state;
     final asset = _state.selectedAsset;
     final path = _state.downloadedFilePath;
     if (!_state.canInstall || asset == null || path.isEmpty) {
@@ -764,90 +951,120 @@ class AppUpdateService extends ChangeNotifier {
       );
     }
 
-    final file = File(path);
-    if (!await file.exists()) {
-      return _fail(
-        AppUpdateErrorCode.assetNotFound,
-        '已下载的安装包已丢失，请重新下载',
-        recoveryHint: '点击重试重新下载官方安装包。',
-      );
-    }
+    _activeOp = _ActiveUpdateOp.installing;
+    try {
+      final file = File(path);
+      if (!await file.exists()) {
+        return _fail(
+          AppUpdateErrorCode.assetNotFound,
+          '已下载的安装包已丢失，请重新下载',
+          recoveryHint: '点击重试重新下载官方安装包。',
+        );
+      }
 
-    // Re-verify SHA-256 right before install (defense against TOCTOU modification).
-    final rehash = await _hashFileSha256(file);
-    if (rehash != asset.sha256.toLowerCase()) {
-      await _safeDelete(file);
-      return _fail(
-        AppUpdateErrorCode.hashMismatch,
-        '安装前复核 SHA-256 失败，已移除文件',
-        recoveryHint: '请重新下载官方安装包。',
-      );
-    }
+      // Re-verify SHA-256 right before install (defense against TOCTOU modification).
+      final rehash = await _hashFileSha256(file);
+      if (rehash != asset.sha256.toLowerCase()) {
+        await _safeDelete(file);
+        return _fail(
+          AppUpdateErrorCode.hashMismatch,
+          '安装前复核 SHA-256 失败，已移除文件',
+          recoveryHint: '请重新下载官方安装包。',
+        );
+      }
 
-    if (_state.platform == 'windows' && _state.variant == 'portable') {
-      return _fail(
-        AppUpdateErrorCode.portableManualRequired,
-        '便携版已完成校验，请在退出 Meridian 后解压覆盖程序目录（用户数据目录不会被覆盖）',
-        recoveryHint: '已验证文件：$path',
-      );
-    }
+      if (_state.platform == 'windows' && _state.variant == 'portable') {
+        return _fail(
+          AppUpdateErrorCode.portableManualRequired,
+          '便携版已完成校验，请在退出 Meridian 后解压覆盖程序目录（用户数据目录不会被覆盖）',
+          recoveryHint: '已验证文件：$path',
+        );
+      }
 
-    if (_state.platform == 'android') {
-      final allowed = await _adapter.canInstallPackages();
-      if (!allowed) {
+      if (_state.platform == 'android') {
+        final allowed = await _adapter.canInstallPackages();
+        if (!allowed) {
+          _updateState(
+            _state.copyWith(
+              status: AppUpdateStatus.permissionRequired,
+              errorCode: AppUpdateErrorCode.permissionDenied,
+              errorMessage: '需要授予“安装未知应用”权限以启动系统安装器',
+              recoveryHint: '请前往系统设置允许 Meridian 安装更新后再次点击安装。',
+            ),
+          );
+          return _state;
+        }
+      }
+
+      // Safely release active network takeover before installing.
+      var takeoverReleased = false;
+      if (beforeInstallReleaseTakeover != null) {
+        try {
+          await beforeInstallReleaseTakeover!();
+          takeoverReleased = true;
+        } catch (e) {
+          return _fail(
+            AppUpdateErrorCode.takeoverReleaseFailed,
+            '安装前安全释放网络接管失败：${LogRedactor.sanitizeError(e)}',
+            recoveryHint: '请先手动断开 VPN / 系统代理后再尝试安装更新。',
+          );
+        }
+      }
+
+      _updateState(
+        _state.copyWith(
+          status: AppUpdateStatus.installing,
+          takeoverReleasedBeforeInstall: takeoverReleased,
+          errorCode: AppUpdateErrorCode.none,
+          errorMessage: '',
+        ),
+      );
+
+      final adapter = _adapter;
+      final launch = _state.platform == 'android'
+          ? (adapter is VerifiedAndroidInstallerAdapter
+              ? await (adapter as VerifiedAndroidInstallerAdapter)
+                  .launchAndroidInstallerVerified(
+                    path,
+                    expectedSha256: asset.sha256,
+                  )
+              : await adapter.launchAndroidInstaller(path))
+          : await adapter.launchWindowsInstaller(path);
+
+      if (!launch.ok) {
         _updateState(
           _state.copyWith(
-            status: AppUpdateStatus.permissionRequired,
-            errorCode: AppUpdateErrorCode.permissionDenied,
-            errorMessage: '需要授予“安装未知应用”权限以启动系统安装器',
-            recoveryHint: '请前往系统设置允许 Meridian 安装更新后再次点击安装。',
+            status: AppUpdateStatus.failed,
+            errorCode: launch.errorCode,
+            errorMessage: launch.message,
+            recoveryHint: takeoverReleased
+                ? '安装未完成，您的订阅与设置均已保留。请重新连接代理或重试安装。'
+                : '安装未完成，请重试。',
           ),
         );
         return _state;
       }
-    }
 
-    // Safely release active network takeover before installing.
-    var takeoverReleased = false;
-    if (beforeInstallReleaseTakeover != null) {
-      try {
-        await beforeInstallReleaseTakeover!();
-        takeoverReleased = true;
-      } catch (e) {
-        return _fail(
-          AppUpdateErrorCode.takeoverReleaseFailed,
-          '安装前安全释放网络接管失败：${LogRedactor.sanitizeError(e)}',
-          recoveryHint: '请先手动断开 VPN / 系统代理后再尝试安装更新。',
-        );
-      }
-    }
-
-    _updateState(
-      _state.copyWith(
-        status: AppUpdateStatus.installing,
-        takeoverReleasedBeforeInstall: takeoverReleased,
-        errorCode: AppUpdateErrorCode.none,
-        errorMessage: '',
-      ),
-    );
-
-    final launch = _state.platform == 'android'
-        ? await _adapter.launchAndroidInstaller(path)
-        : await _adapter.launchWindowsInstaller(path);
-
-    if (!launch.ok) {
+      // Return to `readyToInstall` after OS installer handoff so cancelling
+      // UAC / PackageInstaller never wedges the UI in `installing`.
       _updateState(
         _state.copyWith(
-          status: AppUpdateStatus.failed,
-          errorCode: launch.errorCode,
-          errorMessage: launch.message,
-          recoveryHint: takeoverReleased
-              ? '安装未完成，您的订阅与设置均已保留。请重新连接代理或重试安装。'
-              : '安装未完成，请重试。',
+          status: AppUpdateStatus.readyToInstall,
+          errorCode: AppUpdateErrorCode.none,
+          errorMessage: '',
+          recoveryHint: launch.message.isNotEmpty
+              ? launch.message
+              : '已交由系统安装器处理；若取消安装，可再次点击安装。',
         ),
       );
+
+      if (_state.platform == 'windows' && afterWindowsInstallerLaunched != null) {
+        await afterWindowsInstallerLaunched!();
+      }
+      return _state;
+    } finally {
+      _activeOp = _ActiveUpdateOp.none;
     }
-    return _state;
   }
 
   Future<({bool ok, SignedReleaseManifest? manifest, String keyId, AppUpdateErrorCode errorCode, String message})>
@@ -926,17 +1143,16 @@ class AppUpdateService extends ChangeNotifier {
       );
     }
 
-    if (envelope.manifestSha256.isNotEmpty) {
-      final actualRawSha = sha256.convert(manifestBytes).toString().toLowerCase();
-      if (actualRawSha != envelope.manifestSha256.toLowerCase()) {
-        return (
-          ok: false,
-          manifest: null,
-          keyId: '',
-          errorCode: AppUpdateErrorCode.manifestSignatureInvalid,
-          message: '签名清单原始字节摘要不匹配',
-        );
-      }
+    final actualRawSha = sha256.convert(manifestBytes).toString().toLowerCase();
+    if (envelope.manifestSha256.isEmpty ||
+        actualRawSha != envelope.manifestSha256.toLowerCase()) {
+      return (
+        ok: false,
+        manifest: null,
+        keyId: '',
+        errorCode: AppUpdateErrorCode.manifestSignatureInvalid,
+        message: '签名清单原始字节摘要缺失或不匹配',
+      );
     }
 
     try {
@@ -1075,6 +1291,25 @@ class AppUpdateService extends ChangeNotifier {
     }
     conv.close();
     return collector.digest.toString().toLowerCase();
+  }
+
+  Future<void> _pruneOldStagingFiles(Directory dir, {String keepName = ''}) async {
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.isNotEmpty
+            ? entity.uri.pathSegments.last
+            : '';
+        if (keepName.isNotEmpty && name == keepName) continue;
+        if (name.endsWith('.part') ||
+            name.endsWith('.bak') ||
+            name.endsWith('.exe') ||
+            name.endsWith('.zip') ||
+            name.endsWith('.apk')) {
+          await _safeDelete(entity);
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> _safeDelete(File file) async {

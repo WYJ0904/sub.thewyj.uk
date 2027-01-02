@@ -223,8 +223,8 @@ class _RealOverridesScreenState extends State<RealOverridesScreen> {
             ),
           ],
           child: Container(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
               color: pending ? c.surfaceRaised : c.accent,
               borderRadius: BorderRadius.circular(7),
@@ -499,31 +499,25 @@ class _RealOverridesScreenState extends State<RealOverridesScreen> {
                       final open = _expanded.contains(row.id);
                       void act(String action) =>
                           unawaited(_run(row.id, () => _action(action, row)));
-                      final toggle = MeridianSwitchMotion(
-                        control: Switch(
-                          value: row.enabled,
-                          activeThumbColor: Colors.white,
-                          inactiveThumbColor: Colors.white,
-                          activeTrackColor: c.accent,
-                          inactiveTrackColor: c.isDark
-                              ? c.hairlineStrong
-                              : const Color(0xffbbbcc2),
-                          trackOutlineColor: const WidgetStatePropertyAll(
-                            Colors.transparent,
+                      final toggle = Semantics(
+                        label: '${row.enabled ? "停用" : "启用"} ${row.name}',
+                        child: MeridianSwitchMotion(
+                          control: Switch(
+                            value: row.enabled,
+                            onChanged: pending
+                                ? null
+                                : (v) => _run(row.id, () async {
+                                    if (!_fresh(row)) return;
+                                    await pm.updateOverride(
+                                      row.copyWith(enabled: v),
+                                    );
+                                    _flash(
+                                      v && row.isScript && !row.isTrusted
+                                          ? '已启用，审计并信任前不会执行。'
+                                          : '已更新启用状态，应用前请预览差异。',
+                                    );
+                                  }),
                           ),
-                          onChanged: pending
-                              ? null
-                              : (v) => _run(row.id, () async {
-                                  if (!_fresh(row)) return;
-                                  await pm.updateOverride(
-                                    row.copyWith(enabled: v),
-                                  );
-                                  _flash(
-                                    v && row.isScript && !row.isTrusted
-                                        ? '已启用，审计并信任前不会执行。'
-                                        : '已更新启用状态，应用前请预览差异。',
-                                  );
-                                }),
                         ),
                       );
                       final menu = PopupMenuButton<String>(
@@ -571,13 +565,16 @@ class _RealOverridesScreenState extends State<RealOverridesScreen> {
                           Row(
                             children: [
                               Expanded(
-                                child: InkWell(
-                                  onTap: () => setState(() {
-                                    if (!_expanded.add(row.id)) {
-                                      _expanded.remove(row.id);
-                                    }
-                                  }),
-                                  borderRadius: BorderRadius.circular(6),
+                                child: Semantics(
+                                  button: true,
+                                  expanded: open,
+                                  child: InkWell(
+                                    onTap: () => setState(() {
+                                      if (!_expanded.add(row.id)) {
+                                        _expanded.remove(row.id);
+                                      }
+                                    }),
+                                    borderRadius: BorderRadius.circular(6),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 16,
@@ -651,6 +648,7 @@ class _RealOverridesScreenState extends State<RealOverridesScreen> {
                                       ],
                                     ),
                                   ),
+                                ),
                                 ),
                               ),
                               if (!narrow)

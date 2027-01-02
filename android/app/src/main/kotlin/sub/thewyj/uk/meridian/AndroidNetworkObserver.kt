@@ -55,6 +55,12 @@ object AndroidNetworkObserver {
     private var currentNetwork: Network? = null
 
     @Volatile
+    private var lastNonNullNetwork: Network? = null
+
+    @Volatile
+    private var wentOffline: Boolean = false
+
+    @Volatile
     private var currentLabel: String = "未监听"
 
     @Volatile
@@ -66,6 +72,9 @@ object AndroidNetworkObserver {
     fun setAllowIpv6Dns(allow: Boolean) {
         if (allowIpv6Dns != allow) {
             allowIpv6Dns = allow
+            // Recompute synchronously so an immediate syncDnsToCore() never sees
+            // stale DNS entries filtered under the previous IPv6 setting.
+            currentDnsList = collectPreferredDnsList()
             if (started) {
                 handler.post { evaluatePreferredNetwork(forceDnsSync = true) }
             }
@@ -189,15 +198,18 @@ object AndroidNetworkObserver {
      * Mihomo (e.g. right after `quickSetup` or right before `startTun`).
      */
     fun syncDnsToCore() {
-        val dnsList = if (currentDnsList.isNotEmpty()) {
-            currentDnsList
+        val fresh = collectPreferredDnsList()
+        val dnsList = if (fresh.isNotEmpty()) {
+            currentDnsList = fresh
+            fresh
         } else {
-            collectPreferredDnsList()
+            currentDnsList
         }
         if (dnsList.isEmpty()) {
             Log.w(TAG, "syncDnsToCore skipped: no non-VPN DNS servers observed yet")
             return
         }
+        if (!CoreRuntime.coreLoaded) return
         try {
             Core.updateDNS(dnsList.joinToString(","))
             Log.i(TAG, "syncDnsToCore applied count=${dnsList.size} transport=$currentLabel")
@@ -279,7 +291,7 @@ object AndroidNetworkObserver {
         val dnsChanged = nextDnsList != currentDnsList
         if (dnsChanged || (forceDnsSync && nextDnsList.isNotEmpty())) {
             currentDnsList = nextDnsList
-            if (VpnRuntimeState.coreInitialized) {
+            if (VpnRuntimeState.coreInitialized && CoreRuntime.coreLoaded) {
                 try {
                     Core.updateDNS(nextDnsList.joinToString(","))
                     Log.i(TAG, "updated core system DNS count=${nextDnsList.size} transport=$nextLabel")
@@ -290,14 +302,28 @@ object AndroidNetworkObserver {
         }
 
         val networkChanged = currentNetwork != nextNetwork
-        if (currentNetwork != null && nextNetwork != null && currentNetwork != nextNetwork) {
-            if (VpnRuntimeState.coreInitialized) {
+        val reconnectedAfterDrop = nextNetwork != null && wentOffline
+        val switchedPhysical = nextNetwork != null &&
+            lastNonNullNetwork != null &&
+            lastNonNullNetwork != nextNetwork
+        if (reconnectedAfterDrop || switchedPhysical) {
+            if (VpnRuntimeState.coreInitialized && CoreRuntime.coreLoaded) {
                 try {
                     Core.resetNetwork()
-                    Log.i(TAG, "underlying network switched -> resetNetwork transport=$nextLabel")
+                    Log.i(
+                        TAG,
+                        "underlying network handover -> resetNetwork transport=$nextLabel " +
+                            "afterDrop=$reconnectedAfterDrop",
+                    )
                 } catch (_: Throwable) {
                 }
             }
+        }
+        if (nextNetwork == null) {
+            wentOffline = true
+        } else {
+            wentOffline = false
+            lastNonNullNetwork = nextNetwork
         }
         currentNetwork = nextNetwork
 

@@ -322,8 +322,11 @@ class _WorkshopState extends State<SubStoreWorkshop>
               ),
             ),
           ),
-          MeridianSwitchMotion(
-            control: Switch(value: enabled, onChanged: busy ? null : toggle),
+          Semantics(
+            label: '${enabled ? "停用" : "启用"} $label',
+            child: MeridianSwitchMotion(
+              control: Switch(value: enabled, onChanged: busy ? null : toggle),
+            ),
           ),
           PopupMenuButton<String>(
             key: ValueKey('actions-$keyId'),

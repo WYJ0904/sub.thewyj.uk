@@ -76,10 +76,11 @@ class _WindowClosePromptState extends State<WindowClosePrompt> {
           !core.backendState.devicePreferencesState.pendingClosePrompt) {
         return;
       }
+      final english = Localizations.maybeLocaleOf(context)?.languageCode == 'en';
+      String t(String zh, String en) => english ? en : zh;
       final answer = await showMeridianModal<ClosePolicy>(
         context: context,
         maxWidth: 455,
-        reducedMotion: MediaQuery.disableAnimationsOf(context),
         builder: (ctx) => ListenableBuilder(
           listenable: core,
           builder: (context, _) {
@@ -94,14 +95,20 @@ class _WindowClosePromptState extends State<WindowClosePrompt> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '关闭 Meridian？',
+                    t('关闭 Meridian？', 'Close Meridian?'),
                     style: Theme.of(ctx).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 12),
                   Text(
                     tray
-                        ? '最小化后仍在托盘运行。退出将停止服务并恢复系统代理。'
-                        : '系统托盘不可用。退出将停止服务并恢复系统代理。',
+                        ? t(
+                            '最小化后仍在托盘运行。退出将停止服务并恢复系统代理。',
+                            'Meridian will keep running in the system tray. Exiting stops the service and restores system proxy.',
+                          )
+                        : t(
+                            '系统托盘不可用。退出将停止服务并恢复系统代理。',
+                            'System tray is unavailable. Exiting stops the service and restores system proxy.',
+                          ),
                   ),
                   const SizedBox(height: 18),
                   Wrap(
@@ -111,17 +118,17 @@ class _WindowClosePromptState extends State<WindowClosePrompt> {
                     children: [
                       TextButton(
                         onPressed: () => Navigator.pop(ctx, ClosePolicy.ask),
-                        child: const Text('取消'),
+                        child: Text(t('取消', 'Cancel')),
                       ),
                       TextButton(
                         onPressed: tray
                             ? () => Navigator.pop(ctx, ClosePolicy.tray)
                             : null,
-                        child: const Text('最小化到托盘'),
+                        child: Text(t('最小化到托盘', 'Minimize to tray')),
                       ),
                       FilledButton(
                         onPressed: () => Navigator.pop(ctx, ClosePolicy.exit),
-                        child: const Text('退出'),
+                        child: Text(t('退出', 'Exit')),
                       ),
                     ],
                   ),

@@ -164,12 +164,12 @@ final Set<String> _authContainerKeys = {
 };
 
 final RegExp _proxyUriSchemeRe = RegExp(
-  r'\b(ss|ssr|vmess|vless|trojan|hysteria2?|hy2|tuic|socks5?h?|wg|wireguard)://([^\s"' "'" r'<>`,}\]]+)',
+  r'\b(ss|ssr|vmess|vless|trojan|hysteria2?|hy2|tuic|socks5?h?|wg|wireguard|anytls|snell)://([^\s"' "'" r'<>`,}\]]+)',
   caseSensitive: false,
 );
 
 final RegExp _httpUrlRe = RegExp(
-  r'\b(https?|wss?|ftp)://([^\s"' "'" r'<>`,}\]]+)',
+  r'\b(https?|wss?|ftp|h3|tls|quic)://([^\s"' "'" r'<>`,}\]]+)',
   caseSensitive: false,
 );
 
@@ -278,6 +278,7 @@ YamlRedactedPreview buildRedactedYamlPreview(
     inHeaders: false,
     inAuthList: false,
     inProviderOrUrlSection: false,
+    inSensitiveSubtree: false,
     spans: spans,
   );
   _collectCommentSpans(normalized, spans);
@@ -412,10 +413,21 @@ void _collectNodeSpans(
   required bool inHeaders,
   required bool inAuthList,
   required bool inProviderOrUrlSection,
+  bool inSensitiveSubtree = false,
   required List<_ReplacementSpan> spans,
 }) {
   if (node is YamlMap) {
     for (final entry in node.nodes.entries) {
+      final keyNode = entry.key;
+      if (keyNode is YamlScalar) {
+        final keyRaw = keyNode.value?.toString() ?? '';
+        if (keyRaw.isNotEmpty &&
+            (_proxyUriSchemeRe.hasMatch(keyRaw) ||
+                _inlineAuthHeaderRe.hasMatch(keyRaw) ||
+                _containsSensitiveHttpUrl(keyRaw))) {
+          _addUrlOrInlineSecretSpan(source, keyNode, spans: spans);
+        }
+      }
       final rawKey = entry.key is YamlScalar
           ? (entry.key as YamlScalar).value?.toString() ?? ''
           : entry.key.toString();
@@ -429,12 +441,16 @@ void _collectNodeSpans(
           key == 'rule-providers' ||
           key == 'geox-url' ||
           key == 'health-check';
+      final isKeySensitive =
+          _isSensitiveKey(key) && !_headerContainerKeys.contains(key);
+      final nextInSensitiveSubtree = inSensitiveSubtree || isKeySensitive;
 
       // If this map sits inside `headers` / `header`, check header name sensitivity.
       if (inHeaders && valueNode is YamlScalar) {
         final rawVal = valueNode.value?.toString() ?? '';
         if (rawVal.isNotEmpty &&
-            (_isSensitiveHeaderKey(key) ||
+            (inSensitiveSubtree ||
+                _isSensitiveHeaderKey(key) ||
                 _inlineAuthHeaderRe.hasMatch(rawVal) ||
                 _httpUrlRe.hasMatch(rawVal) ||
                 _proxyUriSchemeRe.hasMatch(rawVal))) {
@@ -452,7 +468,8 @@ void _collectNodeSpans(
           if (item is YamlScalar) {
             final rawVal = item.value?.toString() ?? '';
             if (rawVal.isNotEmpty &&
-                (_isSensitiveHeaderKey(key) ||
+                (inSensitiveSubtree ||
+                    _isSensitiveHeaderKey(key) ||
                     _inlineAuthHeaderRe.hasMatch(rawVal) ||
                     _httpUrlRe.hasMatch(rawVal) ||
                     _proxyUriSchemeRe.hasMatch(rawVal))) {
@@ -471,6 +488,7 @@ void _collectNodeSpans(
               inHeaders: true,
               inAuthList: false,
               inProviderOrUrlSection: nextInProviderOrUrl,
+              inSensitiveSubtree: nextInSensitiveSubtree,
               spans: spans,
             );
           }
@@ -495,6 +513,7 @@ void _collectNodeSpans(
               inHeaders: false,
               inAuthList: true,
               inProviderOrUrlSection: nextInProviderOrUrl,
+              inSensitiveSubtree: nextInSensitiveSubtree,
               spans: spans,
             );
           }
@@ -512,14 +531,18 @@ void _collectNodeSpans(
         continue;
       }
 
-      if (_isSensitiveKey(key) && !_headerContainerKeys.contains(key)) {
+      if (nextInSensitiveSubtree && !_headerContainerKeys.contains(key)) {
         if (valueNode is YamlScalar) {
           final str = valueNode.value?.toString() ?? '';
           if (str.isNotEmpty) {
             _addScalarSpan(
               source,
               valueNode,
-              category: _categoryForKey(key, inHeaders: inHeaders, inAuthList: inAuthList),
+              category: _categoryForKey(
+                isKeySensitive ? key : parentKey,
+                inHeaders: inHeaders,
+                inAuthList: inAuthList,
+              ),
               spans: spans,
             );
           }
@@ -531,7 +554,11 @@ void _collectNodeSpans(
               _addScalarSpan(
                 source,
                 item,
-                category: _categoryForKey(key, inHeaders: inHeaders, inAuthList: inAuthList),
+                category: _categoryForKey(
+                  isKeySensitive ? key : parentKey,
+                  inHeaders: inHeaders,
+                  inAuthList: inAuthList,
+                ),
                 spans: spans,
               );
             } else {
@@ -542,6 +569,7 @@ void _collectNodeSpans(
                 inHeaders: nextInHeaders,
                 inAuthList: nextInAuth,
                 inProviderOrUrlSection: nextInProviderOrUrl,
+                inSensitiveSubtree: true,
                 spans: spans,
               );
             }
@@ -573,6 +601,7 @@ void _collectNodeSpans(
         inHeaders: nextInHeaders,
         inAuthList: nextInAuth,
         inProviderOrUrlSection: nextInProviderOrUrl,
+        inSensitiveSubtree: nextInSensitiveSubtree,
         spans: spans,
       );
     }
@@ -594,6 +623,7 @@ void _collectNodeSpans(
         inHeaders: inHeaders,
         inAuthList: inAuthList,
         inProviderOrUrlSection: inProviderOrUrlSection,
+        inSensitiveSubtree: inSensitiveSubtree,
         spans: spans,
       );
     }
@@ -603,6 +633,19 @@ void _collectNodeSpans(
   if (node is YamlScalar) {
     final text = node.value?.toString() ?? '';
     if (text.isEmpty) return;
+    if (inSensitiveSubtree) {
+      _addScalarSpan(
+        source,
+        node,
+        category: _categoryForKey(
+          parentKey,
+          inHeaders: inHeaders,
+          inAuthList: inAuthList,
+        ),
+        spans: spans,
+      );
+      return;
+    }
     if (_proxyUriSchemeRe.hasMatch(text) ||
         _inlineAuthHeaderRe.hasMatch(text) ||
         _containsSensitiveHttpUrl(text)) {
@@ -830,13 +873,20 @@ void _collectCommentSpans(String source, List<_ReplacementSpan> spans) {
         if (ch == 34) inDouble = false;
         continue;
       }
-      if (ch == 39) {
-        inSingle = true;
-        continue;
-      }
-      if (ch == 34) {
-        inDouble = true;
-        continue;
+      if (ch == 39 || ch == 34) {
+        // Only enter a quoted YAML scalar when quote begins a token (prevents
+        // apostrophes inside plain scalars like "Bob's Node #secret" from
+        // hiding inline comments — T4-P2-06).
+        final startsToken = i == 0 ||
+            const {32, 9, 58, 45, 91, 123, 44}.contains(line.codeUnitAt(i - 1));
+        if (startsToken) {
+          if (ch == 39) {
+            inSingle = true;
+          } else {
+            inDouble = true;
+          }
+          continue;
+        }
       }
       if (ch == 35) {
         // YAML comment starts at `#` when at start-of-line or preceded by whitespace.

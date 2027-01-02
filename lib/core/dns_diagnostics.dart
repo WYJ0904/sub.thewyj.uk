@@ -532,10 +532,18 @@ class DnsDiagnosticsService {
       if (event == RawSocketEvent.read) {
         final dg = socket.receive();
         if (dg == null || completer.isCompleted) return;
-        // Verify source matches the queried DNS server IP & port and txId.
-        if (dg.address.address != target.address || dg.port != port) return;
-        if (query.length >= 2 && dg.data.length >= 2) {
-          if (dg.data[0] != query[0] || dg.data[1] != query[1]) return;
+        // Verify source matches queried DNS server raw IP bytes, port, QR bit, and txId.
+        if (dg.port != port) return;
+        final srcBytes = dg.address.rawAddress;
+        final dstBytes = target.rawAddress;
+        if (srcBytes.length != dstBytes.length) return;
+        for (var i = 0; i < srcBytes.length; i++) {
+          if (srcBytes[i] != dstBytes[i]) return;
+        }
+        if (dg.data.length < 12 || (dg.data[2] & 0x80) == 0) return;
+        if (query.length >= 2 &&
+            (dg.data[0] != query[0] || dg.data[1] != query[1])) {
+          return;
         }
         completer.complete(dg.data);
       }
@@ -624,19 +632,35 @@ class DnsDiagnosticsService {
     Uint8List query,
     Duration timeout,
   ) async {
+    const maxDohResponseBytes = 65536;
+    final deadline = DateTime.now().add(timeout);
+    Duration remaining() {
+      final rem = deadline.difference(DateTime.now());
+      return rem.isNegative ? Duration.zero : rem;
+    }
+
     final client = HttpClient()..connectionTimeout = timeout;
+    HttpClientRequest? req;
     try {
-      final req = await client.postUrl(Uri.parse(url)).timeout(timeout);
+      req = await client.postUrl(Uri.parse(url)).timeout(remaining());
+      req.followRedirects = false;
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/dns-message');
       req.headers.set(HttpHeaders.acceptHeader, 'application/dns-message');
       req.add(query);
-      final resp = await req.close().timeout(timeout);
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in resp.timeout(timeout)) {
-        builder.add(chunk);
-      }
+      final resp = await req.close().timeout(remaining());
       if (resp.statusCode != 200) {
+        await resp.drain<void>().timeout(remaining()).catchError((_) {});
         throw HttpException('DoH HTTP ${resp.statusCode}');
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in resp.timeout(remaining())) {
+        if (builder.length + chunk.length > maxDohResponseBytes) {
+          try {
+            req.abort();
+          } catch (_) {}
+          throw const FormatException('DoH 响应超过 64 KiB 安全上限');
+        }
+        builder.add(chunk);
       }
       return builder.toBytes();
     } finally {

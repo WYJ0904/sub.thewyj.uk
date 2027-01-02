@@ -169,13 +169,13 @@ class SubscriptionsScreen extends StatelessWidget {
                                     _SubAction(
                                       label: '编辑 YAML',
                                       onTap: () => state.notifyMockAction(
-                                        'YAML 编辑器将在修复 FP-020 后接入',
+                                        'YAML 编辑器将在后续版本接入',
                                       ),
                                     ),
                                     _SubAction(
                                       label: '二维码分享',
                                       onTap: () => state.notifyMockAction(
-                                        '二维码分享将对齐 CMFA v2.11.39 在后续任务实现',
+                                        '二维码分享将在后续版本实现',
                                       ),
                                     ),
                                   ],

@@ -21,7 +21,7 @@ class FlagNameController extends TextEditingController {
     );
     if (!text.contains('\ud83c')) return base;
     final children = <InlineSpan>[];
-    final height = style?.fontSize ?? 14;
+    final height = MediaQuery.textScalerOf(context).scale(style?.fontSize ?? 14);
     var hasFlag = false;
     // Keep the original composing style and do not combine partial input
     // across the IME boundary.

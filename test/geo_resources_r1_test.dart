@@ -132,7 +132,7 @@ void main() {
           of: key('geo-details-GEOIP'),
           matching: find.byType(ContextHelp),
         );
-        expect(t.getSize(tip), const Size(22, 22));
+        expect(t.getSize(tip), const Size(40, 40));
         await tap(tip);
         expect(find.textContaining('国家或地区匹配'), findsOneWidget);
         expect(find.textContaining('test-checksum'), findsNothing);

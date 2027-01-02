@@ -79,8 +79,12 @@ class PlatformCredentialStore implements SecureCredentialStore {
     if (plaintext.isEmpty) return '';
     if (kIsWeb) return null;
     if (Platform.isWindows) {
-      final sealed = _WindowsDpapi.protect(utf8.encode(plaintext));
-      return sealed == null ? null : '$dpapiPrefix${base64Encode(sealed)}';
+      try {
+        final sealed = _WindowsDpapi.protect(utf8.encode(plaintext));
+        return sealed == null ? null : '$dpapiPrefix${base64Encode(sealed)}';
+      } catch (_) {
+        return null;
+      }
     }
     if (Platform.isAndroid) {
       try {
@@ -187,20 +191,23 @@ abstract final class _WindowsDpapi {
 
   static void _ensureLoaded() {
     if (_loaded) return;
-    _loaded = true;
     final crypt32 = DynamicLibrary.open('crypt32.dll');
     final kernel32 = DynamicLibrary.open('kernel32.dll');
-    _protect = crypt32
+    final protectFn = crypt32
         .lookupFunction<_CryptProtectDataNative, _CryptProtectDataDart>(
           'CryptProtectData',
         );
-    _unprotect = crypt32
+    final unprotectFn = crypt32
         .lookupFunction<_CryptUnprotectDataNative, _CryptUnprotectDataDart>(
           'CryptUnprotectData',
         );
-    _localFree = kernel32.lookupFunction<_LocalFreeNative, _LocalFreeDart>(
+    final localFreeFn = kernel32.lookupFunction<_LocalFreeNative, _LocalFreeDart>(
       'LocalFree',
     );
+    _protect = protectFn;
+    _unprotect = unprotectFn;
+    _localFree = localFreeFn;
+    _loaded = true;
   }
 
   static Uint8List? protect(List<int> plaintext) {

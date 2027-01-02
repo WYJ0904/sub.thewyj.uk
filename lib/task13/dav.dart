@@ -24,6 +24,7 @@ class WebDav {
     String password,
     this._phrase, {
     SecurityContext? trust,
+    this.english = false,
   }) : _auth = 'Basic ${base64Encode(utf8.encode('$user:$password'))}',
        _context = trust {
     check(
@@ -35,7 +36,7 @@ class WebDav {
           !user.contains(':') &&
           user.isNotEmpty &&
           password.isNotEmpty &&
-          _phrase.length >= 12,
+          _phrase.runes.length >= 12,
     );
     final parts = directory.split('/');
     check(
@@ -58,11 +59,14 @@ class WebDav {
   final Vault vault;
   final String _auth, _phrase;
   final SecurityContext? _context;
+  final bool english;
   late final Uri _root, _file;
   late final String _revKey;
   final _folders = <Uri>[];
   String? _etag, _seen;
   bool _active = false;
+
+  String _tr(String zh, String en) => english ? en : zh;
 
   int get _lastKnownRev {
     final map = vault.local['davRevisions'];
@@ -84,7 +88,10 @@ class WebDav {
     Map<String, String> headers = const {},
     List<int>? data,
   }) async {
-    final client = HttpClient(context: _context)
+    final effectiveContext = _context ??
+        (SecurityContext(withTrustedRoots: true)
+          ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2);
+    final client = HttpClient(context: effectiveContext)
       ..autoUncompress = false
       ..connectionTimeout = const Duration(seconds: 10)
       ..findProxy = (_) => 'DIRECT';
@@ -125,11 +132,13 @@ class WebDav {
   }
 
   Future<String> sync() async {
-    if (_active) throw StateError('同步进行中');
+    if (_active) throw StateError(_tr('同步进行中', 'Sync in progress'));
     _active = true;
     try {
       await _prepare();
+      final needsVerify = vault.local['davNeedsVerify'] == true;
       final conditional =
+          !needsVerify &&
           _etag != null &&
           _seen == digest(vault.summary) &&
           vault.pending.isEmpty;
@@ -138,13 +147,21 @@ class WebDav {
         _file,
         headers: {if (conditional) 'If-None-Match': _etag!},
       );
-      if (s == 304 && conditional) return '无变化';
+      if (s == 304 && conditional) return _tr('无变化', 'No changes');
       if (s != 200 && s != 404) throw DavFailure(s);
-      if (s == 404 && _etag != null) throw const DavFailure(404);
+      if (s == 404 && (_etag != null || _lastKnownRev > 0 || needsVerify)) {
+        throw DavFailure(
+          409,
+          _tr(
+            '远端加密同步文件丢失或被回退，已拒绝重置',
+            'Remote encrypted sync file is missing or rolled back',
+          ),
+        );
+      }
       Json? incoming;
       var remoteRev = 0;
       if (s == 200) {
-        check(tag != null && RegExp(r'^"[^"\r\n]+"$').hasMatch(tag));
+        check(tag != null && RegExp(r'^(?:W/)?"[^"\r\n]+"$').hasMatch(tag));
         final envelope = await (await CipherBox.derive(
           _phrase,
           existing: data,
@@ -154,7 +171,13 @@ class WebDav {
           check(envelope['rev'] is int && (envelope['rev'] as int) >= 0);
           remoteRev = envelope['rev'] as int;
           if (remoteRev < _lastKnownRev) {
-            throw const DavFailure(409, '检测到远端密文版本回退，已拒绝同步');
+            throw DavFailure(
+              409,
+              _tr(
+                '检测到远端密文版本回退，已拒绝同步',
+                'Remote ciphertext version rollback detected',
+              ),
+            );
           }
           incoming = {
             'version': envelope['version'],
@@ -164,7 +187,13 @@ class WebDav {
           // Legacy v1 ciphertext without rev field: reject only if we already
           // observed a strictly higher revision on this exact remote path.
           if (_lastKnownRev > 0) {
-            throw const DavFailure(409, '检测到缺少版本序号的旧密文回退，已拒绝同步');
+            throw DavFailure(
+              409,
+              _tr(
+                '检测到缺少版本序号的旧密文回退，已拒绝同步',
+                'Legacy ciphertext without revision rejected',
+              ),
+            );
           }
           incoming = envelope;
         }
@@ -173,7 +202,8 @@ class WebDav {
       if (staged.pending.isNotEmpty) {
         await vault.commit(staged);
         if (remoteRev > _lastKnownRev) await _recordRev(remoteRev);
-        return '等待确认';
+        if (needsVerify) await vault.metadata({'davNeedsVerify': false});
+        return _tr('等待确认', 'Awaiting review');
       }
       final outgoing = packet(staged.portable);
       final summary = staged.summary;
@@ -188,9 +218,10 @@ class WebDav {
           })['items'].isEmpty) {
         await vault.commit(staged);
         if (remoteRev > _lastKnownRev) await _recordRev(remoteRev);
+        if (needsVerify) await vault.metadata({'davNeedsVerify': false});
         _etag = tag;
         _seen = stamp;
-        return '已核对';
+        return _tr('已核对', 'Verified');
       }
       final nextRev = (remoteRev > _lastKnownRev ? remoteRev : _lastKnownRev) + 1;
       final sealed = await (await CipherBox.derive(_phrase))
@@ -202,11 +233,14 @@ class WebDav {
         headers: s == 404 ? {'If-None-Match': '*'} : {'If-Match': tag!},
       );
       if (![200, 201, 204].contains(status)) throw DavFailure(status);
-      await vault.commit(staged);
+      // Record confirmed remote state immediately even if a concurrent local
+      // edit makes commit(staged) fail (T4-P2-08).
+      if (next != null) _etag = next;
       await _recordRev(nextRev);
-      _etag = next;
+      if (needsVerify) await vault.metadata({'davNeedsVerify': false});
+      await vault.commit(staged);
       _seen = stamp;
-      return '已上传';
+      return _tr('已上传', 'Uploaded');
     } finally {
       _active = false;
     }

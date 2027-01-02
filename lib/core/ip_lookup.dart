@@ -261,6 +261,7 @@ bool isPublicIpAddress(String raw) {
     if (b0 == 100 && b1 >= 64 && b1 <= 127) return false; // RFC 6598 CGNAT
     if (b0 == 192 && b1 == 0 && b2 == 0) return false; // IETF protocol assignments
     if (b0 == 192 && b1 == 0 && b2 == 2) return false; // TEST-NET-1
+    if (b0 == 192 && b1 == 88 && b2 == 99) return false; // RFC 6890 192.88.99.0/24 (6to4 relay)
     if (b0 == 198 && (b1 == 18 || b1 == 19)) return false; // Benchmarking / Mihomo fake-IP
     if (b0 == 198 && b1 == 51 && b2 == 100) return false; // TEST-NET-2
     if (b0 == 203 && b1 == 0 && b2 == 113) return false; // TEST-NET-3
@@ -285,6 +286,37 @@ bool isPublicIpAddress(String raw) {
         bytes.sublist(2, 8).every((b) => b == 0)) {
       return false;
     }
+    // NAT64 well-known prefix 64:ff9b::/96 (RFC 6052 / RFC 6890)
+    if (bytes[0] == 0x00 &&
+        bytes[1] == 0x64 &&
+        bytes[2] == 0xFF &&
+        bytes[3] == 0x9B &&
+        bytes.sublist(4, 12).every((b) => b == 0)) {
+      return false;
+    }
+    // Teredo prefix 2001::/32 (RFC 4380 / RFC 6890)
+    if (bytes[0] == 0x20 &&
+        bytes[1] == 0x01 &&
+        bytes[2] == 0x00 &&
+        bytes[3] == 0x00) {
+      return false;
+    }
+    // Benchmarking prefix 2001:2::/48 (RFC 5180 / RFC 6890)
+    if (bytes[0] == 0x20 &&
+        bytes[1] == 0x01 &&
+        bytes[2] == 0x00 &&
+        bytes[3] == 0x02 &&
+        bytes[4] == 0x00 &&
+        bytes[5] == 0x00) {
+      return false;
+    }
+    // ORCHID 2001:10::/28 & ORCHIDv2 2001:20::/28 (RFC 6890 / RFC 7343)
+    if (bytes[0] == 0x20 &&
+        bytes[1] == 0x01 &&
+        bytes[2] == 0x00 &&
+        ((bytes[3] & 0xF0) == 0x10 || (bytes[3] & 0xF0) == 0x20)) {
+      return false;
+    }
     // Documentation prefix 2001:db8::/32
     if (bytes[0] == 0x20 &&
         bytes[1] == 0x01 &&
@@ -292,6 +324,8 @@ bool isPublicIpAddress(String raw) {
         bytes[3] == 0xB8) {
       return false;
     }
+    // Deprecated site-local fec0::/10 (RFC 3879 / RFC 6890)
+    if (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0xC0) return false;
     // fc00::/7 ULA
     if ((bytes[0] & 0xFE) == 0xFC) return false;
     // fe80::/10 link-local
@@ -373,10 +407,21 @@ Future<IpProbeOutcome> probeDirectHttpExit({
           lastError = 'HTTP ${res.statusCode}';
           return;
         }
-        final body = await utf8
-            .decodeStream(res)
-            .timeout(deadline.difference(DateTime.now()));
-        if (body.length > 8192) return;
+        final bytes = <int>[];
+        var overflow = false;
+        await for (final chunk
+            in res.timeout(deadline.difference(DateTime.now()))) {
+          if (bytes.length + chunk.length > 8192) {
+            overflow = true;
+            try {
+              req.abort();
+            } catch (_) {}
+            break;
+          }
+          bytes.addAll(chunk);
+        }
+        if (overflow) return;
+        final body = utf8.decode(bytes, allowMalformed: true);
         final parser = kFlClashIpInfoSources[url];
         if (parser == null) return;
         final parsed = parser(

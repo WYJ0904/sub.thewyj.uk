@@ -209,6 +209,8 @@ class AppUpdateConfig {
 
   bool isAllowedUri(Uri uri) {
     if (uri.scheme.toLowerCase() != 'https') return false;
+    if (uri.userInfo.isNotEmpty) return false;
+    if (uri.hasPort && uri.port != 443) return false;
     final host = uri.host.toLowerCase();
     return allowedHosts.contains(host);
   }
@@ -243,12 +245,19 @@ class ReleaseManifestAsset {
   final int? minAndroidSdk;
   final String signingCertSha256; // lowercase 64-char hex (Android)
 
-  bool get isSafeFileName =>
-      name.isNotEmpty &&
-      !name.contains('/') &&
-      !name.contains('\\') &&
-      !name.contains('..') &&
-      !name.contains('\u0000');
+  static final RegExp _safeFileNamePattern = RegExp(r'^[A-Za-z0-9._-]{1,128}$');
+
+  bool get isSafeFileName {
+    if (!_safeFileNamePattern.hasMatch(name)) return false;
+    if (name.startsWith('.') || name.contains('..')) return false;
+    final lower = name.toLowerCase();
+    return switch (variant) {
+      'installer' => lower.endsWith('.exe'),
+      'portable' => lower.endsWith('.zip'),
+      'apk' => lower.endsWith('.apk'),
+      _ => false,
+    };
+  }
 
   Map<String, dynamic> toJson() => {
     'name': name,
@@ -381,12 +390,12 @@ class SignedReleaseManifest {
     }
     final assets = <ReleaseManifestAsset>[];
     for (final item in rawAssets) {
-      if (item is Map) {
-        final parsed = ReleaseManifestAsset.fromJson(
-          Map<String, dynamic>.from(item),
-        );
-        if (parsed != null) assets.add(parsed);
-      }
+      if (item is! Map) return null;
+      final parsed = ReleaseManifestAsset.fromJson(
+        Map<String, dynamic>.from(item),
+      );
+      if (parsed == null) return null;
+      assets.add(parsed);
     }
     return SignedReleaseManifest(
       schemaVersion: schemaVersion,

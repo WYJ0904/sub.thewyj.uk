@@ -33,7 +33,7 @@ void main() {
         );
         await t.pumpAndSettle();
         final target = find.byType(ContextHelp);
-        expect(t.getSize(target), const Size(22, 22));
+        expect(t.getSize(target), const Size(40, 40));
         final box =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         Future<List<int>> pixels() async {
@@ -52,10 +52,10 @@ void main() {
         final mouse = await t.createGesture(kind: ui.PointerDeviceKind.mouse);
         await mouse.addPointer(location: Offset.zero);
         for (final offset in const [
-          Offset(12, 0),
-          Offset(-12, 0),
-          Offset(0, 12),
-          Offset(0, -12),
+          Offset(24, 0),
+          Offset(-24, 0),
+          Offset(0, 24),
+          Offset(0, -24),
         ]) {
           await mouse.moveTo(t.getCenter(target) + offset);
           await t.pump(const Duration(milliseconds: 450));

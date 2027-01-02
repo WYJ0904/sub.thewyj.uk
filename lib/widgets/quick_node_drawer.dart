@@ -36,6 +36,7 @@ Future<void> showQuickNodeSheet(
                 const SimDataBadge(compact: true),
                 const Spacer(),
                 IconButton(
+                  tooltip: '关闭',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => Navigator.of(ctx).pop(),
                   icon: Icon(Icons.close, size: 18, color: c.inkMuted),

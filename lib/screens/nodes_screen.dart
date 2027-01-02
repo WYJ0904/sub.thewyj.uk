@@ -88,39 +88,58 @@ class _NodesScreenState extends State<NodesScreen> {
           ),
           const SizedBox(height: 10),
           // 策略组栏
-          SizedBox(
-            height: 36,
-            child: ListView.separated(
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36),
+            child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              itemCount: kMockGroups.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
-              itemBuilder: (context, index) {
-                final g = kMockGroups[index];
-                final active = index == _selectedGroup;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedGroup = index),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: active ? c.accentSoft : c.surface,
-                      borderRadius: BorderRadius.circular(MeridianRadii.sm),
-                      border: Border.all(
-                        color: active ? c.accent : c.hairline,
-                      ),
+              child: Row(
+                children: [
+                  for (var index = 0; index < kMockGroups.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 6),
+                    Builder(
+                      builder: (context) {
+                        final g = kMockGroups[index];
+                        final active = index == _selectedGroup;
+                        return Semantics(
+                          button: true,
+                          selected: active,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(MeridianRadii.sm),
+                              onTap: () => setState(() => _selectedGroup = index),
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: active ? c.accentSoft : c.surface,
+                                  borderRadius: BorderRadius.circular(MeridianRadii.sm),
+                                  border: Border.all(
+                                    color: active ? c.accent : c.hairline,
+                                  ),
+                                ),
+                                child: EmojiText(
+                                  isPro ? '${g.name} · ${g.type} · ${g.nodes.length}' : g.name,
+                                  emojiSize: 13.5,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                                    color: active ? c.accent : c.inkBody,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                    child: EmojiText(
-                      isPro ? '${g.name} · ${g.type} · ${g.nodes.length}' : g.name,
-                      emojiSize: 13.5,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                        color: active ? c.accent : c.inkBody,
-                      ),
-                    ),
-                  ),
-                );
-              },
+                  ],
+                ],
+              ),
             ),
           ),
           if (isPro) ...[
@@ -148,12 +167,13 @@ class _NodesScreenState extends State<NodesScreen> {
           // 搜索与筛选工具栏（窄屏自动换行，绝不溢出）
           LayoutBuilder(
             builder: (context, constraints) {
-              final searchField = SizedBox(
-                height: 34,
+              final searchField = ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 34),
                 child: TextField(
                   onChanged: (v) => setState(() => _query = v),
                   style: TextStyle(fontSize: 13, color: c.ink),
                   decoration: InputDecoration(
+                    isDense: true,
                     hintText: '搜索节点名称、地区或协议',
                     hintStyle: TextStyle(fontSize: 12.5, color: c.inkMuted),
                     prefixIcon: Icon(
@@ -163,7 +183,7 @@ class _NodesScreenState extends State<NodesScreen> {
                     ),
                     filled: true,
                     fillColor: c.surface,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(MeridianRadii.sm),
                       borderSide: BorderSide(color: c.hairline),

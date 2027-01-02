@@ -105,7 +105,8 @@ void main() {
       await start('预览恢复');
       await waitForTask();
       expect(find.textContaining('无法打开备份'), findsOneWidget);
-      expect(t.widget<TextField>(input).controller!.text, isEmpty);
+      // UI-P2-12 / R1-UX-03: retain entered passphrase on preview/restore failure.
+      expect(t.widget<TextField>(input).controller!.text, isNotEmpty);
       await t.enterText(input, pass);
       await start('预览恢复');
       await waitForTask();

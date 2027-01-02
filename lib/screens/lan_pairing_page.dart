@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/local_file_picker.dart';
@@ -43,6 +44,8 @@ class _LanPairingPageState extends State<LanPairingPage>
     with WidgetsBindingObserver {
   final address = TextEditingController(), pairCode = TextEditingController();
   final remaining = ValueNotifier<int>(0);
+  bool _showPairCode = false;
+  bool _filledHostHint = false;
   Timer? ticker;
   String? invitation;
   Set<String> discovered = const {};
@@ -88,6 +91,7 @@ class _LanPairingPageState extends State<LanPairingPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final visible = state == AppLifecycleState.resumed;
     if (!visible && confirming) dismissVerification();
+    if (!visible && _showPairCode) _showPairCode = false;
     if (active != visible && mounted) setState(() => active = visible);
   }
 
@@ -308,11 +312,13 @@ class _LanPairingPageState extends State<LanPairingPage>
   Future<String> join() async {
     final code = pairCode.text.trim();
     if (code.isEmpty) return t('请先填写配对码。', 'Enter the pairing code first.');
+    var succeeded = false;
     try {
       final peer = await lan.pair(code);
+      succeeded = true;
       return '${t('已配对', 'Paired')} · ${shortId(peer)}';
     } finally {
-      if (mounted) pairCode.clear();
+      if (succeeded && mounted) pairCode.clear();
     }
   }
 
@@ -355,7 +361,7 @@ class _LanPairingPageState extends State<LanPairingPage>
       key: ValueKey(key),
       controller: ctrl,
       enabled: !busy,
-      obscureText: secret,
+      obscureText: secret && !_showPairCode,
       autocorrect: false,
       enableSuggestions: false,
       enableIMEPersonalizedLearning: false,
@@ -366,6 +372,22 @@ class _LanPairingPageState extends State<LanPairingPage>
         filled: true,
         fillColor: c.surfaceSubtle,
         prefixIcon: Icon(icon, size: 18),
+        suffixIcon: secret
+            ? IconButton(
+                tooltip: _showPairCode
+                    ? t('隐藏配对码', 'Hide pairing code')
+                    : t('显示配对码', 'Show pairing code'),
+                onPressed: busy
+                    ? null
+                    : () => setState(() => _showPairCode = !_showPairCode),
+                icon: Icon(
+                  _showPairCode
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                ),
+              )
+            : null,
         contentPadding: const EdgeInsets.symmetric(
           vertical: 15,
           horizontal: 12,
@@ -486,9 +508,30 @@ class _LanPairingPageState extends State<LanPairingPage>
               ),
             ),
             const SizedBox(height: 8),
-            SelectableText(
-              code,
-              style: monoStyle(context, size: 12, color: c.inkBody),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SelectableText(
+                  code,
+                  style: monoStyle(context, size: 12, color: c.inkBody),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: code));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(t('已复制配对码', 'Pairing code copied')),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.copy, size: 15),
+                  label: Text(t('复制配对码', 'Copy code')),
+                ),
+              ],
             ),
           ],
           Wrap(
@@ -557,6 +600,17 @@ class _LanPairingPageState extends State<LanPairingPage>
             action(t('配对', 'Pair'), () => run(join), primary: true),
           ],
         ),
+        if (_filledHostHint)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              t(
+                '已填入设备地址前缀，请继续粘贴「指纹/一次性码」。',
+                'Address prefix filled. Paste fingerprint/one-time-code after the slash.',
+              ),
+              style: muted,
+            ),
+          ),
         for (final host in discovered)
           Material(
             type: MaterialType.transparency,
@@ -567,6 +621,10 @@ class _LanPairingPageState extends State<LanPairingPage>
                   ? null
                   : () {
                       pairCode.text = '$host/';
+                      setState(() {
+                        _showPairCode = true;
+                        _filledHostHint = true;
+                      });
                     },
             ),
           ),

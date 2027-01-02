@@ -113,41 +113,37 @@ class _ConnectionList extends StatelessWidget {
         final all =
             connections.isNotEmpty &&
             connections.every((tc) => current.contains(tc.id));
-        final controls = Row(
-          mainAxisSize: MainAxisSize.min,
+        final controls = Wrap(
+          spacing: 2,
+          runSpacing: 2,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Flexible(
-              child: filter(
-                '协议',
-                state._protocolFilter,
-                {
-                  '全部',
-                  'TCP',
-                  'UDP',
-                  'QUIC',
-                  ...(closed
-                          ? state.core.telemetry.closedConnections
-                          : state.core.telemetry.activeConnections)
-                      .map((e) => e.item.protocolLabel),
-                }.toList(),
-                (v) => state._protocolFilter = v,
-              ),
+            filter(
+              '协议',
+              state._protocolFilter,
+              {
+                '全部',
+                'TCP',
+                'UDP',
+                'QUIC',
+                ...(closed
+                        ? state.core.telemetry.closedConnections
+                        : state.core.telemetry.activeConnections)
+                    .map((e) => e.item.protocolLabel),
+              }.toList(),
+              (v) => state._protocolFilter = v,
             ),
-            Flexible(
-              child: filter(
-                '策略',
-                state._policyFilter,
-                policies,
-                (v) => state._policyFilter = v,
-              ),
+            filter(
+              '策略',
+              state._policyFilter,
+              policies,
+              (v) => state._policyFilter = v,
             ),
-            Flexible(
-              child: filter(
-                '规则',
-                state._ruleFilter,
-                rules,
-                (v) => state._ruleFilter = v,
-              ),
+            filter(
+              '规则',
+              state._ruleFilter,
+              rules,
+              (v) => state._ruleFilter = v,
             ),
             PopupMenuButton<ConnectionSortMode>(
               tooltip: '连接排序',
@@ -271,12 +267,27 @@ class _ConnectionList extends StatelessWidget {
             const SingleActivator(LogicalKeyboardKey.keyF, control: true):
                 state.focus.requestFocus,
             const SingleActivator(LogicalKeyboardKey.escape): () {
-              if (closed && !filtered && !state.focus.hasFocus) {
-                state.returnToLive();
+              if (state.focus.hasFocus) {
+                if (state.search.text.isNotEmpty) {
+                  state.updateView(() {
+                    state.search.clear();
+                    state._query = '';
+                  });
+                } else {
+                  state.focus.unfocus();
+                }
                 return;
               }
-              reset();
-              state.focus.unfocus();
+              if (state.search.text.isNotEmpty) {
+                state.updateView(() {
+                  state.search.clear();
+                  state._query = '';
+                });
+                return;
+              }
+              if (closed && !filtered) {
+                state.returnToLive();
+              }
             },
           },
           child: Focus(
@@ -580,9 +591,7 @@ class _LiveRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = MeridianColors.of(context), item = tc.item;
     final host = item.domain;
-    final ip =
-        RegExp(r'^(?:\d{1,3}\.){3}\d{1,3}$').hasMatch(host) ||
-        host.contains(':');
+    final ip = _connIpv4Re.hasMatch(host) || host.contains(':');
     final destination = mask && ip ? maskIpAddress(host) : host;
     final address = destination + (item.port.isNotEmpty ? ':${item.port}' : '');
     final app = item.appName;

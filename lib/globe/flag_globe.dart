@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -109,8 +110,9 @@ class _FlagGlobeState extends State<FlagGlobe>
       _lastSeenSeq = widget.stateMachine.transition.seq;
       _applyInstantTexture(widget.stateMachine.displayedRegionCode);
     }
-    if(widget.motionOff&&!oldWidget.motionOff){
+    if (widget.motionOff && !oldWidget.motionOff) {
       _clickWobbleController.stop();
+      _clickWobbleController.value = 1.0;
       _applyInstantTexture(widget.stateMachine.displayedRegionCode);
     }
     if (oldWidget.reducedMotion != widget.reducedMotion || oldWidget.motionOff!=widget.motionOff) {
@@ -126,7 +128,6 @@ class _FlagGlobeState extends State<FlagGlobe>
         state == AppLifecycleState.resumed ||
         (defaultTargetPlatform == TargetPlatform.windows &&
             state == AppLifecycleState.inactive);
-    widget.stateMachine.dispatch(AppVisibilityChangedEvent(isForeground));
     if (!isForeground) {
       _sweepController.stop();
       _clickWobbleController.value = 1.0;
@@ -236,7 +237,8 @@ class _FlagGlobeState extends State<FlagGlobe>
 
   void _handleTransition(GlobeTextureTransition tr) {
     final sm = widget.stateMachine;
-    final effectiveReduced = widget.reducedMotion || sm.inAppReducedMotion;
+    final effectiveReduced =
+        widget.motionOff || widget.reducedMotion || sm.inAppReducedMotion;
 
     if (widget.motionOff || !sm.isForeground || tr.isInstant || !tr.triggerSpin) {
       _applyInstantTexture(tr.toCode);
@@ -324,7 +326,8 @@ class _FlagGlobeState extends State<FlagGlobe>
 
   void _syncSweepState() {
     final sm = widget.stateMachine;
-    final effectiveReduced = widget.reducedMotion || sm.inAppReducedMotion;
+    final effectiveReduced =
+        widget.motionOff || widget.reducedMotion || sm.inAppReducedMotion;
     final needsSweep = sm.shouldRunSweepAnimation && !widget.motionOff && !effectiveReduced;
     if (needsSweep) {
       if (!_sweepController.isAnimating) {
@@ -346,7 +349,8 @@ class _FlagGlobeState extends State<FlagGlobe>
 
     widget.onClickFeedback?.call();
 
-    final effectiveReduced = widget.reducedMotion || sm.inAppReducedMotion;
+    final effectiveReduced =
+        widget.motionOff || widget.reducedMotion || sm.inAppReducedMotion;
     if (effectiveReduced ||
         !sm.isForeground ||
         cfg.clampedClickWobbleDegrees <= 0) {
@@ -398,13 +402,19 @@ class _FlagGlobeState extends State<FlagGlobe>
     final colors = MeridianColors.of(context);
     final isDark = colors.isDark;
     final sm = widget.stateMachine;
+    final effectiveReduced =
+        widget.motionOff || widget.reducedMotion || sm.inAppReducedMotion;
+    final wobbleEnabled =
+        !effectiveReduced && sm.motionConfig.clampedClickWobbleDegrees > 0;
 
     return Semantics(
-      label: '三维旗帜球，当前地区 ${sm.displayedRegionCode}，状态 ${sm.statusLabel}，点击轻微摆动',
-      button: true,
+      label: wobbleEnabled
+          ? '三维旗帜球，当前地区 ${sm.displayedRegionCode}，状态 ${sm.statusLabel}，点击轻微摆动'
+          : '三维旗帜球，当前地区 ${sm.displayedRegionCode}，状态 ${sm.statusLabel}',
+      button: wobbleEnabled,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _handleClickWobble,
+        onTap: wobbleEnabled ? _handleClickWobble : null,
         child: SizedBox(
           width: widget.size,
           height: widget.size + 22,
@@ -437,7 +447,9 @@ class _FlagGlobeState extends State<FlagGlobe>
                   ]),
                   builder: (context, _) {
                     final effectiveReduced =
-                        widget.reducedMotion || sm.inAppReducedMotion;
+                        widget.motionOff ||
+                        widget.reducedMotion ||
+                        sm.inAppReducedMotion;
                     final sample = GlobeMotionMath.sampleSpin(
                       _spinController.value,
                       reducedMotion: _spinIsReduced || effectiveReduced,
@@ -587,6 +599,29 @@ class _FallbackGlobePainter extends CustomPainter {
   final double desaturation;
   final Color hairline;
 
+  static const int _n = 48;
+  static final Uint16List _indices = _buildIndices();
+  static final Float32List _posBuf = Float32List((_n + 1) * (_n + 1) * 2);
+  static final Float32List _uvBuf = Float32List((_n + 1) * (_n + 1) * 2);
+  static double _cachedCx = -1, _cachedCy = -1, _cachedR = -1;
+
+  static Uint16List _buildIndices() {
+    final idx = Uint16List(_n * _n * 6);
+    var k = 0;
+    for (var row = 0; row < _n; row++) {
+      for (var col = 0; col < _n; col++) {
+        final i = row * (_n + 1) + col;
+        idx[k++] = i;
+        idx[k++] = i + 1;
+        idx[k++] = i + _n + 1;
+        idx[k++] = i + 1;
+        idx[k++] = i + _n + 2;
+        idx[k++] = i + _n + 1;
+      }
+    }
+    return idx;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
@@ -599,8 +634,6 @@ class _FallbackGlobePainter extends CustomPainter {
     );
 
     if (img != null) {
-      // CPU fallback projects latitude rings instead of stretching a
-      // rectangular crop into a circle. Repeat U across the antimeridian.
       final shader = ui.ImageShader(
         img,
         TileMode.repeated,
@@ -609,36 +642,38 @@ class _FallbackGlobePainter extends CustomPainter {
         filterQuality: FilterQuality.low,
       );
       final paint = Paint()..shader = shader;
-      const n = 64;
-      for (int row = 0; row < n; row++) {
-        final pos = <Offset>[], uv = <Offset>[];
-        for (int col = 0; col <= n; col++) {
-          final a = (col / n - .5) * math.pi;
-          for (int line = row; line <= row + 1; line++) {
-            final lat = (line / n - .5) * math.pi;
-            pos.add(
-              center +
-                  Offset(
-                    radius * math.cos(lat) * math.sin(a),
-                    radius * math.sin(lat),
-                  ),
-            );
-            uv.add(
-              Offset(
-                (.5 + (a - yaw) / (2 * math.pi)) * img.width,
-                line / n * img.height,
-              ),
-            );
-          }
-        }
-        final mesh = ui.Vertices(
-          ui.VertexMode.triangleStrip,
-          pos,
-          textureCoordinates: uv,
-        );
-        canvas.drawVertices(mesh, BlendMode.srcOver, paint);
-        mesh.dispose();
+      final updatePos =
+          _cachedCx != center.dx || _cachedCy != center.dy || _cachedR != radius;
+      if (updatePos) {
+        _cachedCx = center.dx;
+        _cachedCy = center.dy;
+        _cachedR = radius;
       }
+      var p = 0;
+      for (var row = 0; row <= _n; row++) {
+        final lat = (row / _n - 0.5) * math.pi;
+        final cosLat = math.cos(lat);
+        final sinLat = math.sin(lat);
+        final v = row / _n * img.height;
+        for (var col = 0; col <= _n; col++) {
+          final a = (col / _n - 0.5) * math.pi;
+          if (updatePos) {
+            _posBuf[p] = center.dx + radius * cosLat * math.sin(a);
+            _posBuf[p + 1] = center.dy + radius * sinLat;
+          }
+          _uvBuf[p] = (0.5 + (a - yaw) / (2 * math.pi)) * img.width;
+          _uvBuf[p + 1] = v;
+          p += 2;
+        }
+      }
+      final mesh = ui.Vertices.raw(
+        ui.VertexMode.triangles,
+        _posBuf,
+        textureCoordinates: _uvBuf,
+        indices: _indices,
+      );
+      canvas.drawVertices(mesh, BlendMode.srcOver, paint);
+      mesh.dispose();
       shader.dispose();
     } else {
       canvas.drawCircle(

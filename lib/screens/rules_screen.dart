@@ -74,12 +74,13 @@ class _RulesScreenState extends State<RulesScreen> {
                 ],
               );
               final search = _tab == 0
-                  ? SizedBox(
-                      height: 32,
+                  ? ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 32),
                       child: TextField(
                         onChanged: (v) => setState(() => _query = v),
                         style: TextStyle(fontSize: 12.5, color: c.ink),
                         decoration: InputDecoration(
+                          isDense: true,
                           hintText: '搜索规则 / 策略',
                           hintStyle: TextStyle(fontSize: 12, color: c.inkMuted),
                           prefixIcon:

@@ -33,7 +33,7 @@ class NodeManagementPrefs {
 
   static const List<String> presetTestUrls = [
     'https://www.gstatic.com/generate_204',
-    'http://cp.cloudflare.com/generate_204',
+    'https://cp.cloudflare.com/generate_204',
     'https://www.apple.com/library/test/success.html',
   ];
 
@@ -173,6 +173,8 @@ class DeviceNodePrefsStore implements NodePrefsStore {
 
   final File? fileOverride;
   final MethodChannel channel;
+  int _tmpSeq = 0;
+  Future<void> _writeQueue = Future<void>.value();
 
   bool get _useAndroidChannel =>
       fileOverride == null &&
@@ -189,8 +191,10 @@ class DeviceNodePrefsStore implements NodePrefsStore {
         Platform.environment['USERPROFILE'] ??
         Directory.current.path;
     final sep = Platform.pathSeparator;
-    return File('$home$sep.config${sep}thewyj_proxy_prototype${sep}node_prefs.json');
+    return File('$home$sep.config${sep}meridian${sep}node_prefs.json');
   }
+
+  File _previousFile(File main) => File('${main.path}.previous');
 
   @override
   Future<NodeManagementPrefs> load() async {
@@ -204,7 +208,19 @@ class DeviceNodePrefsStore implements NodePrefsStore {
       } else if (!kIsWeb) {
         final file = _resolveFile();
         if (await file.exists()) {
-          raw = await file.readAsString();
+          try {
+            raw = await file.readAsString();
+            final decoded = jsonDecode(raw);
+            if (decoded is Map<String, dynamic>) {
+              return NodeManagementPrefs.fromJson(decoded);
+            }
+          } catch (_) {
+            raw = null;
+          }
+        }
+        final prev = _previousFile(file);
+        if (await prev.exists()) {
+          raw = await prev.readAsString();
         }
       }
       if (raw == null || raw.trim().isEmpty) return const NodeManagementPrefs();
@@ -217,29 +233,44 @@ class DeviceNodePrefsStore implements NodePrefsStore {
   }
 
   @override
-  Future<void> save(NodeManagementPrefs prefs) async {
+  Future<void> save(NodeManagementPrefs prefs) {
     final encoded = const JsonEncoder.withIndent('  ').convert(prefs.toJson());
-    try {
-      if (_useAndroidChannel) {
-        await channel.invokeMethod<bool>(
-          'setString',
-          {'key': _storageKey, 'value': encoded},
-        );
-        return;
-      }
-      if (kIsWeb) return;
-      final file = _resolveFile();
-      await file.parent.create(recursive: true);
-      final tmp = File(
-        '${file.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}.tmp',
-      );
+    _writeQueue = _writeQueue.catchError((_) {}).then((_) async {
       try {
-        await tmp.writeAsString(encoded, flush: true);
-        await tmp.rename(file.path);
-      } catch (_) {
-        if (tmp.existsSync()) await tmp.delete();
-        rethrow;
-      }
-    } catch (_) {}
+        if (_useAndroidChannel) {
+          await channel.invokeMethod<bool>(
+            'setString',
+            {'key': _storageKey, 'value': encoded},
+          );
+          return;
+        }
+        if (kIsWeb) return;
+        final file = _resolveFile();
+        await file.parent.create(recursive: true);
+        final tmp = File(
+          '${file.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_${++_tmpSeq}.tmp',
+        );
+        try {
+          await tmp.writeAsString(encoded, flush: true);
+          if (await file.exists()) {
+            final prev = _previousFile(file);
+            final prevTmp = File('${prev.path}.${++_tmpSeq}.tmp');
+            try {
+              await prevTmp.writeAsBytes(await file.readAsBytes(), flush: true);
+              await prevTmp.rename(prev.path);
+            } catch (_) {
+              try {
+                if (await prevTmp.exists()) await prevTmp.delete();
+              } catch (_) {}
+            }
+          }
+          await tmp.rename(file.path);
+        } catch (_) {
+          if (tmp.existsSync()) await tmp.delete();
+          rethrow;
+        }
+      } catch (_) {}
+    });
+    return _writeQueue;
   }
 }

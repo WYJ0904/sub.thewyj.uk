@@ -48,6 +48,39 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
   DateTime? _customStart;
   DateTime? _customEnd;
   TrafficDimension _dimension = TrafficDimension.app;
+  TrafficStatsSummary? _trafficSummaryCache;
+  (TrafficRangeKind, DateTime?, DateTime?, int, int, bool, int)? _trafficCacheKey;
+  DateTime? _trafficCacheAt;
+
+  TrafficStatsSummary _cachedTrafficSummary(TrafficHistoryStore history) {
+    final now = DateTime.now();
+    final key = (
+      _rangeKind,
+      _customStart,
+      _customEnd,
+      history.bucketCount,
+      history.retentionDays,
+      history.isLoaded,
+      now.day,
+    );
+    final cached = _trafficSummaryCache;
+    if (cached != null &&
+        _trafficCacheKey == key &&
+        _trafficCacheAt != null &&
+        now.difference(_trafficCacheAt!) < const Duration(seconds: 5)) {
+      return cached;
+    }
+    final next = history.query(
+      kind: _rangeKind,
+      customStart: _customStart,
+      customEnd: _customEnd,
+    );
+    _trafficCacheKey = key;
+    _trafficCacheAt = now;
+    _trafficSummaryCache = next;
+    return next;
+  }
+
   void _updateView(VoidCallback action) => setState(action);
 
   CoreSessionController get core => widget.state.coreSession!;
@@ -80,16 +113,18 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              Expanded(
-                child: Text(
-                  '日志与诊断',
-                  style: TextStyle(
-                    fontSize: wide ? 20 : 18,
-                    fontWeight: FontWeight.w600,
-                    color: c.ink,
-                  ),
+              Text(
+                '日志与诊断',
+                style: TextStyle(
+                  fontSize: wide ? 20 : 18,
+                  fontWeight: FontWeight.w600,
+                  color: c.ink,
                 ),
               ),
               if (_tab != 1)
@@ -115,7 +150,6 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
                     ),
                   ),
                 ),
-              if (_tab == 1) const SizedBox(height: 44),
             ],
           ),
           const SizedBox(height: 12),
@@ -132,10 +166,13 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
                       if (_tab != tab.$1) setState(() => _tab = tab.$1);
                     },
                     child: AnimatedContainer(
-                      height: 44,
+                      constraints: const BoxConstraints(minHeight: 44),
                       duration: MeridianMotion.duration(context),
                       curve: MeridianMotion.curve,
-                      padding: EdgeInsets.symmetric(horizontal: wide ? 14 : 10),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: wide ? 14 : 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: tab.$1 == _tab
                             ? c.surfaceRaised
@@ -289,9 +326,9 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
                 ),
             ],
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: SizedBox(
-                height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -395,8 +432,21 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
             const SingleActivator(LogicalKeyboardKey.keyF, control: true):
                 _queryFocus.requestFocus,
             const SingleActivator(LogicalKeyboardKey.escape): () {
-              _queryFocus.unfocus();
-              _reset();
+              if (_queryFocus.hasFocus) {
+                if (_queryController.text.isNotEmpty) {
+                  setState(() {
+                    _queryController.clear();
+                    _logQuery = '';
+                  });
+                } else {
+                  _queryFocus.unfocus();
+                }
+              } else if (_queryController.text.isNotEmpty) {
+                setState(() {
+                  _queryController.clear();
+                  _logQuery = '';
+                });
+              }
             },
           },
           child: Focus(
@@ -565,8 +615,16 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
                                 if (wide)
                                   Row(
                                     children: [
-                                      SizedBox(width: 88, child: time),
-                                      SizedBox(width: 70, child: severity),
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(minWidth: 88),
+                                        child: time,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(minWidth: 70),
+                                        child: severity,
+                                      ),
+                                      const SizedBox(width: 6),
                                       Expanded(
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(
@@ -763,19 +821,40 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
   }
 
   Future<void> _confirmClearHistory(BuildContext context) async {
-    final ok = await showDialog<bool>(
+    final ok = await showMeridianModal<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清理历史流量记录'),
-        content: const Text('确认删除全部本地持久化的历史流量统计数据？此操作不可撤销（不影响订阅剩余流量）。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('确认清空')),
-        ],
+      maxWidth: 420,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('清理历史流量记录', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 10),
+            const Text('确认删除全部本地持久化的历史流量统计数据？此操作不可撤销（不影响订阅剩余流量）。'),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('确认清空'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
     if (ok == true && mounted) {
       await core.telemetry.history.clearAll();
+      _trafficSummaryCache = null;
       if (mounted) setState(() {});
     }
   }

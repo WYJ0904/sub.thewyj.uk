@@ -261,16 +261,19 @@ class NodePolicyPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = core.nodePrefs;
     final c = MeridianColors.of(context);
-    Widget toggle(String label, bool value, ValueChanged<bool> update) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label),
-        const SizedBox(width: 8),
-        MeridianSwitchMotion(
-          control: Switch(value: value, onChanged: update),
-        ),
-      ],
-    );
+    Widget toggle(String label, bool value, ValueChanged<bool> update) =>
+        MergeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label),
+              const SizedBox(width: 8),
+              MeridianSwitchMotion(
+                control: Switch(value: value, onChanged: update),
+              ),
+            ],
+          ),
+        );
     Widget choice<T>(
       String title,
       T value,

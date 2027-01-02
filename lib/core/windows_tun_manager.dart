@@ -32,6 +32,7 @@ class WindowsNetworkAdapter {
     this.ipv6Addresses = const [],
     this.mtu = 0,
     this.ifType = 0,
+    this.ipv6Index = 0,
     this.ipv4PrefixLengths = const {},
     this.ipv4DadStates = const {},
   });
@@ -44,6 +45,7 @@ class WindowsNetworkAdapter {
   final List<String> ipv6Addresses;
   final int mtu;
   final int ifType;
+  final int ipv6Index;
   final Map<String, int> ipv4PrefixLengths;
   final Map<String, int> ipv4DadStates;
 
@@ -855,11 +857,24 @@ class WindowsTunManager extends ChangeNotifier {
   bool _cachedHelperRunning = false;
   String _lastNotifySignature = '';
   int _watchTickCount = 0;
+  bool _inBackground = false;
+  bool _watchTickRunning = false;
   static const Duration _fullRefreshCacheTtl = Duration(milliseconds: 2500);
   static const Duration _helperServiceCacheTtl = Duration(seconds: 15);
   static const Duration _envProbeTimeout = Duration(seconds: 8);
   VoidCallback? onNetworkChanged;
+  VoidCallback? onExternalTunLost;
   bool _disposed = false;
+
+  /// Adjusts network watcher polling interval between foreground (5s) and
+  /// background/locked (20s) to reduce idle CPU wakeups.
+  void setBackground(bool background) {
+    if (_inBackground == background) return;
+    _inBackground = background;
+    if (_networkWatchTimer != null && _enabled && !_disposed) {
+      _startNetworkWatch();
+    }
+  }
 
   File _resolveJournalFile() {
     if (journalFileOverride != null) return journalFileOverride!;
@@ -935,10 +950,13 @@ class WindowsTunManager extends ChangeNotifier {
 
       final adapterRoutes = [
         for (final r in _defaultRoutes)
-          if (r.interfaceIndex == a.index && r.isDefaultRoute) r,
+          if ((r.interfaceIndex == a.index ||
+                  (a.ipv6Index > 0 && r.interfaceIndex == a.ipv6Index)) &&
+              r.isDefaultRoute)
+            r,
       ];
       final hasLowMetricDefaultRoute =
-          adapterRoutes.any((r) => r.routeMetric <= 100);
+          adapterRoutes.any((r) => r.totalMetric <= 100);
       final overlapsTunSubnet = a.ipv4Addresses.any(
         (ip) => ipv4AddressOverlapsCidr(ip, _config.inet4Address),
       );
@@ -992,7 +1010,7 @@ class WindowsTunManager extends ChangeNotifier {
 
     // Check default routes referencing an unknown non-physical adapter name
     for (final r in _defaultRoutes) {
-      if (!r.isDefaultRoute || r.routeMetric > 100) continue;
+      if (!r.isDefaultRoute || r.totalMetric > 100) continue;
       final a = byIndex[r.interfaceIndex];
       if (a != null) continue;
       final hay = r.interfaceAlias.toLowerCase();
@@ -1156,8 +1174,7 @@ class WindowsTunManager extends ChangeNotifier {
       }
       _lastNetworkFingerprint = fp;
       if (_enabled && !isAdapterActuallyUp && !_busy && !_reloading) {
-        _enabled = false;
-        _lastError = '虚拟网卡 ${_config.device} 已断开或被外部移除';
+        _handleExternalTunLost();
       }
       _lastAssessment = _buildAssessment();
       if (changed) {
@@ -1220,14 +1237,22 @@ class WindowsTunManager extends ChangeNotifier {
 
     // Sync real state if adapter vanished unexpectedly.
     if (_enabled && !isAdapterActuallyUp && !_busy && !_reloading) {
-      _enabled = false;
-      _lastError = '虚拟网卡 ${_config.device} 已断开或被外部移除';
+      _handleExternalTunLost();
     }
 
     if (checkJournal) {
       await _inspectOrphanJournal();
     }
     _notifyIfChanged();
+  }
+
+  void _handleExternalTunLost() {
+    _enabled = false;
+    _lastError = '虚拟网卡 ${_config.device} 已断开或被外部移除';
+    _networkWatchTimer?.cancel();
+    _networkWatchTimer = null;
+    unawaited(_clearJournal());
+    onExternalTunLost?.call();
   }
 
   Future<void> _inspectOrphanJournal() async {
@@ -1354,6 +1379,12 @@ class WindowsTunManager extends ChangeNotifier {
     required CoreTunApplyFn applyToCore,
     bool allowTakeoverConfirmed = false,
   }) async {
+    if (_busy) {
+      return const TunEnableResult(
+        outcome: TunEnableOutcome.failed,
+        message: 'TUN 状态变更正在进行中，请勿重复操作',
+      );
+    }
     if (!isSupported) {
       _lastError = '当前平台不支持 Windows TUN';
       _safeNotify();
@@ -1366,57 +1397,52 @@ class WindowsTunManager extends ChangeNotifier {
       return TunEnableResult(outcome: TunEnableOutcome.failed, message: _lastError);
     }
 
-    final env = _env;
-    if (env is! AsyncWindowsTunEnvironment) {
-      _privilege = env.checkPrivilege();
-      _adapters = env.listAdapters();
-      _defaultRoutes = env.listDefaultRoutes();
-      _foreignProxyProcesses = env.detectOtherProxyProcesses();
-      _lastFullRefreshAt = DateTime.now();
-      _lastAssessment = _buildAssessment();
-      _lastNetworkFingerprint = _fingerprint(_adapters);
-    } else {
-      await refreshEnvironment(force: false);
-    }
-    final assessment = _lastAssessment!;
-
-    if (!_privilege.canCreateTunDirectly) {
-      _lastError = '权限不足：需要管理员权限（UAC）才能开启 Windows TUN';
-      _safeNotify();
-      return TunEnableResult(
-        outcome: TunEnableOutcome.needsElevation,
-        message: _lastError,
-        assessment: assessment,
-      );
-    }
-
-    if (!coreRunning) {
-      _lastError = '请先启动 Mihomo 内核后再开启 TUN';
-      _safeNotify();
-      return TunEnableResult(
-        outcome: TunEnableOutcome.failed,
-        message: _lastError,
-        assessment: assessment,
-      );
-    }
-
-    final takeoverConflicts = assessment.takeoverConflicts;
-    if (takeoverConflicts.isNotEmpty && !allowTakeoverConfirmed) {
-      final summary = takeoverConflicts
-          .map((e) => e.detail)
-          .join('；');
-      _lastError = '检测到真实的第三方路由/虚拟网卡冲突，需要确认接管：$summary';
-      _safeNotify();
-      return TunEnableResult(
-        outcome: TunEnableOutcome.needsTakeoverConfirmation,
-        message: _lastError,
-        assessment: assessment,
-      );
-    }
-
     _busy = true;
     _safeNotify();
     try {
+      final env = _env;
+      if (env is! AsyncWindowsTunEnvironment) {
+        _privilege = env.checkPrivilege();
+        _adapters = env.listAdapters();
+        _defaultRoutes = env.listDefaultRoutes();
+        _foreignProxyProcesses = env.detectOtherProxyProcesses();
+        _lastFullRefreshAt = DateTime.now();
+        _lastAssessment = _buildAssessment();
+        _lastNetworkFingerprint = _fingerprint(_adapters);
+      } else {
+        await refreshEnvironment(force: false);
+      }
+      final assessment = _lastAssessment!;
+
+      if (!_privilege.canCreateTunDirectly) {
+        _lastError = '权限不足：需要管理员权限（UAC）才能开启 Windows TUN';
+        return TunEnableResult(
+          outcome: TunEnableOutcome.needsElevation,
+          message: _lastError,
+          assessment: assessment,
+        );
+      }
+
+      if (!coreRunning) {
+        _lastError = '请先启动 Mihomo 内核后再开启 TUN';
+        return TunEnableResult(
+          outcome: TunEnableOutcome.failed,
+          message: _lastError,
+          assessment: assessment,
+        );
+      }
+
+      final takeoverConflicts = assessment.takeoverConflicts;
+      if (takeoverConflicts.isNotEmpty && !allowTakeoverConfirmed) {
+        final summary = takeoverConflicts.map((e) => e.detail).join('；');
+        _lastError = '检测到真实的第三方路由/虚拟网卡冲突，需要确认接管：$summary';
+        return TunEnableResult(
+          outcome: TunEnableOutcome.needsTakeoverConfirmation,
+          message: _lastError,
+          assessment: assessment,
+        );
+      }
+
       await _writeJournal();
       final res = await applyToCore(_config.toMihomoMap(enable: true));
       if (!res.success) {
@@ -1431,7 +1457,6 @@ class WindowsTunManager extends ChangeNotifier {
       }
 
       // Confirm adapter creation off the UI thread (poll up to ~2.5s).
-      final env = _env;
       final asyncEnv = env is AsyncWindowsTunEnvironment
           ? env as AsyncWindowsTunEnvironment
           : null;
@@ -1474,7 +1499,10 @@ class WindowsTunManager extends ChangeNotifier {
       _lastError = '';
       final own = activeOwnAdapter!;
       final routeAdded = _defaultRoutes.any(
-        (r) => r.interfaceIndex == own.index && r.isDefaultRoute,
+        (r) =>
+            (r.interfaceIndex == own.index ||
+                (own.ipv6Index > 0 && r.interfaceIndex == own.ipv6Index)) &&
+            r.isDefaultRoute,
       );
       _lastMessage = routeAdded || !_config.autoRoute
           ? 'TUN 虚拟网卡 ${_config.device} 已启动并接管路由（${_config.stack}）'
@@ -1505,6 +1533,9 @@ class WindowsTunManager extends ChangeNotifier {
   Future<({bool success, String message})> disable({
     required CoreTunApplyFn applyToCore,
   }) async {
+    if (_busy) {
+      return (success: false, message: 'TUN 状态变更正在进行中，请勿重复操作');
+    }
     _busy = true;
     _safeNotify();
     try {
@@ -1519,6 +1550,18 @@ class WindowsTunManager extends ChangeNotifier {
                 onTimeout: () => _adapters,
               )
           : env.listAdapters();
+      // Give WinTUN up to 2s to tear down when core accepted disable cleanly.
+      if (res.success) {
+        for (var i = 0; i < 8 && isAdapterActuallyUp; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          _adapters = asyncEnv != null
+              ? await asyncEnv.listAdaptersAsync().timeout(
+                    _envProbeTimeout,
+                    onTimeout: () => _adapters,
+                  )
+              : env.listAdapters();
+        }
+      }
       _defaultRoutes = asyncEnv != null
           ? await asyncEnv.listDefaultRoutesAsync().timeout(
                 _envProbeTimeout,
@@ -1529,6 +1572,10 @@ class WindowsTunManager extends ChangeNotifier {
       _lastAssessment = _buildAssessment();
       if (!res.success && isAdapterActuallyUp) {
         _lastError = '关闭 TUN 失败，虚拟网卡仍处于活动状态：${res.error}';
+        return (success: false, message: _lastError);
+      }
+      if (res.success && isAdapterActuallyUp) {
+        _lastError = '内核已接收关闭指令，但虚拟网卡 ${_config.device} 仍处于活动状态';
         return (success: false, message: _lastError);
       }
       _networkWatchTimer?.cancel();
@@ -1551,18 +1598,25 @@ class WindowsTunManager extends ChangeNotifier {
   void _startNetworkWatch() {
     _networkWatchTimer?.cancel();
     _watchTickCount = 0;
+    final interval = _inBackground
+        ? const Duration(seconds: 20)
+        : const Duration(seconds: 5);
     _networkWatchTimer = Timer.periodic(
-      const Duration(seconds: 5),
+      interval,
       (_) {
+        if (_disposed || _watchTickRunning || _refreshInFlight != null) return;
+        _watchTickRunning = true;
         _watchTickCount++;
         // Lightweight adapter-only off-thread poll on most ticks; refresh routes
-        // every 6th tick (~30s) or immediately when adapter topology changes.
-        final fullScan = _watchTickCount % 6 == 0;
+        // every 6th foreground tick (~30s) or 3rd background tick (~60s).
+        final fullScan = _watchTickCount % (_inBackground ? 3 : 6) == 0;
         unawaited(
           refreshEnvironment(
             force: fullScan,
             adaptersOnly: !fullScan,
-          ),
+          ).whenComplete(() {
+            _watchTickRunning = false;
+          }),
         );
       },
     );
@@ -1647,6 +1701,9 @@ typedef _ShellExecuteWDart = int Function(
   Pointer<Utf16> lpDirectory,
   int nShowCmd,
 );
+
+typedef _GetForegroundWindowCNative = Pointer<Void> Function();
+typedef _GetForegroundWindowDart = Pointer<Void> Function();
 
 typedef _GetLastErrorCNative = Uint32 Function();
 typedef _GetLastErrorDart = int Function();
@@ -1799,6 +1856,7 @@ class NativeWindowsTunEnvironment
   _CloseHandleDart? _closeHandle;
   _GetAdaptersAddressesDart? _getAdaptersAddresses;
   _ShellExecuteWDart? _shellExecuteW;
+  _GetForegroundWindowDart? _getForegroundWindow;
   _GetLastErrorDart? _getLastError;
   _OpenProcessDart? _openProcess;
   _GetExitCodeProcessDart? _getExitCodeProcess;
@@ -1821,6 +1879,7 @@ class NativeWindowsTunEnvironment
     final advapi32 = DynamicLibrary.open('advapi32.dll');
     final iphlpapi = DynamicLibrary.open('iphlpapi.dll');
     final shell32 = DynamicLibrary.open('shell32.dll');
+    final user32 = DynamicLibrary.open('user32.dll');
     _getCurrentProcess = kernel32
         .lookupFunction<_GetCurrentProcessCNative, _GetCurrentProcessDart>(
           'GetCurrentProcess',
@@ -1841,6 +1900,10 @@ class NativeWindowsTunEnvironment
     _shellExecuteW = shell32
         .lookupFunction<_ShellExecuteWCNative, _ShellExecuteWDart>(
           'ShellExecuteW',
+        );
+    _getForegroundWindow = user32
+        .lookupFunction<_GetForegroundWindowCNative, _GetForegroundWindowDart>(
+          'GetForegroundWindow',
         );
     _getLastError = kernel32
         .lookupFunction<_GetLastErrorCNative, _GetLastErrorDart>('GetLastError');
@@ -2060,6 +2123,7 @@ class NativeWindowsTunEnvironment
         final mtu = view.getUint32(96, Endian.host);
         final ifType = view.getUint32(100, Endian.host);
         final operStatus = view.getUint32(104, Endian.host);
+        final ipv6Index = view.getUint32(108, Endian.host);
 
         final name = friendlyAddr != 0
             ? Pointer<Utf16>.fromAddress(friendlyAddr).toDartString()
@@ -2122,6 +2186,7 @@ class NativeWindowsTunEnvironment
             ipv6Addresses: ipv6s,
             mtu: mtu,
             ifType: ifType,
+            ipv6Index: ipv6Index,
             ipv4PrefixLengths: ipv4Prefixes,
             ipv4DadStates: ipv4DadStates,
           ),
@@ -2267,8 +2332,11 @@ class NativeWindowsTunEnvironment
     const known = {
       'clash party.exe': 'Clash Party',
       'clash-verge.exe': 'Clash Verge',
+      'clash verge.exe': 'Clash Verge',
       'flclash.exe': 'FlClash',
       'v2rayn.exe': 'v2rayN',
+      'xray.exe': 'Xray',
+      'sing-box.exe': 'sing-box',
       'nekoray.exe': 'NekoRay',
       'nekobox.exe': 'NekoBox',
       'mihomo.exe': 'Mihomo',
@@ -2296,6 +2364,38 @@ class NativeWindowsTunEnvironment
     }
   }
 
+  /// Implements exact Win32 `CommandLineToArgvW` quoting rules (doubling
+  /// backslashes before quotes and trailing backslashes before closing quote).
+  static String _quoteWin32Arg(String arg) {
+    if (arg.isEmpty) return '""';
+    final needsQuotes =
+        arg.contains(' ') || arg.contains('\t') || arg.contains('"');
+    if (!needsQuotes) return arg;
+    final sb = StringBuffer('"');
+    var backslashes = 0;
+    for (var i = 0; i < arg.length; i++) {
+      final ch = arg[i];
+      if (ch == r'\') {
+        backslashes++;
+      } else if (ch == '"') {
+        sb.write(r'\' * (backslashes * 2 + 1));
+        sb.write('"');
+        backslashes = 0;
+      } else {
+        if (backslashes > 0) {
+          sb.write(r'\' * backslashes);
+          backslashes = 0;
+        }
+        sb.write(ch);
+      }
+    }
+    if (backslashes > 0) {
+      sb.write(r'\' * (backslashes * 2));
+    }
+    sb.write('"');
+    return sb.toString();
+  }
+
   @override
   ElevationLaunchResult requestElevationRelaunchWithStatus({
     List<String> extraArgs = const [],
@@ -2314,19 +2414,21 @@ class NativeWindowsTunEnvironment
           !a.startsWith('--admin-restart-wait-pid=') &&
           !a.startsWith('--tun-intent-token='),
     );
-    final mergedArgs = [...baseArgs, ...extraArgs]
-        .map((a) => a.contains(' ') ? '"${a.replaceAll('"', '\\"')}"' : a)
-        .join(' ');
+    final mergedArgs = [...baseArgs, ...extraArgs].map(_quoteWin32Arg).join(' ');
+    final exePath = Platform.resolvedExecutable;
+    final exeDir = File(exePath).parent.path;
+    final hwnd = _getForegroundWindow!();
     final op = 'runas'.toNativeUtf16();
-    final exe = Platform.resolvedExecutable.toNativeUtf16();
+    final exe = exePath.toNativeUtf16();
     final args = mergedArgs.toNativeUtf16();
+    final dir = exeDir.toNativeUtf16();
     try {
       final res = _shellExecuteW!(
-        nullptr,
+        hwnd,
         op,
         exe,
         args,
-        nullptr,
+        dir,
         _swShowNormal,
       );
       if (res > 32) {
@@ -2352,6 +2454,7 @@ class NativeWindowsTunEnvironment
       calloc.free(op);
       calloc.free(exe);
       calloc.free(args);
+      calloc.free(dir);
     }
   }
 

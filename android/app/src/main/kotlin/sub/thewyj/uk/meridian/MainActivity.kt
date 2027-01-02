@@ -2,6 +2,8 @@
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -11,6 +13,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
@@ -25,11 +28,11 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
 import java.security.KeyStore
-import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -44,6 +47,9 @@ class MainActivity : FlutterActivity() {
         private const val REQ_SCAN_QR = 9014
         private const val KEYSTORE_ALIAS = "sub.thewyj.uk.meridian.cred_key_v1"
         private const val MAX_SAF_BYTES = 24 * 1024 * 1024
+        private const val PREFS_VPN = "meridian_vpn_state"
+        private const val KEY_LAST_OPTIONS = "last_options_json"
+        private const val PICKED_IMPORTS_TTL_MS = 60L * 60L * 1000L
     }
 
     private val uiPrefsChannelName = "sub.thewyj.uk.meridian/ui_prefs"
@@ -54,16 +60,16 @@ class MainActivity : FlutterActivity() {
     private val prefsName = "meridian_ui_prefs"
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val ioPool = Executors.newCachedThreadPool()
+    private val ioPool get() = CoreRuntime.ioPool
 
     private var eventSink: EventChannel.EventSink? = null
+    private var pendingExternalAction: String? = null
+    private var myListenerGen: Long = 0L
     private var pendingVpnPrepareResult: MethodChannel.Result? = null
     private var pendingPickFileResult: MethodChannel.Result? = null
     private var pendingSaveFileResult: MethodChannel.Result? = null
     private var pendingSaveFileBytes: ByteArray? = null
     private var pendingScanQrResult: MethodChannel.Result? = null
-    @Volatile
-    private var coreLoaded = false
 
     private val vpnStateListener: (VpnRunState, String) -> Unit = { _, _ ->
         emitEvent(VpnRuntimeState.toEventMap())
@@ -72,6 +78,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val prefs = getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        applyHideRecentsPreference(prefs.getBoolean("hide_recents", false))
+        ioPool.execute { prunePickedImports() }
 
         // Preserve Task 06/08/09 UI & node preference channel verbatim.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, uiPrefsChannelName)
@@ -103,18 +111,19 @@ class MainActivity : FlutterActivity() {
                     eventSink = events
                     VpnRuntimeState.addListener(vpnStateListener)
                     emitEvent(VpnRuntimeState.toEventMap())
-                    if (coreLoaded) {
-                        Core.updateEventListener { bytes ->
-                            emitEvent(mapOf("type" to "core_event", "payload" to bytes.decodeToString()))
-                        }
+                    if (CoreRuntime.coreLoaded) {
+                        registerCoreEventListener()
+                    }
+                    val buffered = pendingExternalAction
+                    if (buffered != null) {
+                        pendingExternalAction = null
+                        emitEvent(mapOf("type" to "external_action", "action" to buffered))
                     }
                 }
 
                 override fun onCancel(arguments: Any?) {
                     VpnRuntimeState.removeListener(vpnStateListener)
-                    if (coreLoaded) {
-                        Core.updateEventListener(null)
-                    }
+                    unregisterCoreEventListenerIfOwned()
                     eventSink = null
                 }
             })
@@ -131,6 +140,7 @@ class MainActivity : FlutterActivity() {
                                     mapOf(
                                         "loaded" to true,
                                         "homeDir" to homeDir.absolutePath,
+                                        "sdkInt" to Build.VERSION.SDK_INT,
                                     ),
                                 )
                             }
@@ -141,7 +151,11 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "quickSetup" -> {
-                        val initJson = call.argument<String>("initParams") ?: "{}"
+                        val rawInitJson = call.argument<String>("initParams") ?: "{}"
+                        val initJson = CoreRuntime.ensureSdkVersionInInitJson(
+                            rawInitJson,
+                            Build.VERSION.SDK_INT,
+                        )
                         val setupJson = call.argument<String>("setupParams") ?: "{}"
                         ioPool.execute {
                             try {
@@ -206,7 +220,7 @@ class MainActivity : FlutterActivity() {
                     "getTraffic" -> {
                         val onlyProxy = call.argument<Boolean>("onlyProxy") ?: false
                         ioPool.execute {
-                            val raw = if (coreLoaded) {
+                            val raw = if (CoreRuntime.coreLoaded) {
                                 try {
                                     Core.getTraffic(onlyProxy)
                                 } catch (_: Throwable) {
@@ -221,7 +235,7 @@ class MainActivity : FlutterActivity() {
                     "getTotalTraffic" -> {
                         val onlyProxy = call.argument<Boolean>("onlyProxy") ?: false
                         ioPool.execute {
-                            val raw = if (coreLoaded) {
+                            val raw = if (CoreRuntime.coreLoaded) {
                                 try {
                                     Core.getTotalTraffic(onlyProxy)
                                 } catch (_: Throwable) {
@@ -235,27 +249,48 @@ class MainActivity : FlutterActivity() {
                     }
                     "resetNetwork" -> ioPool.execute {
                         try {
-                            if (coreLoaded) Core.resetNetwork()
+                            if (CoreRuntime.coreLoaded) Core.resetNetwork()
                             mainHandler.post { result.success(true) }
                         } catch (t: Throwable) {
                             mainHandler.post { result.error("RESET_ERROR", t.message, null) }
                         }
                     }
                     "prepareVpn" -> {
-                        val prepareIntent = VpnService.prepare(this)
+                        val prepareIntent = try {
+                            VpnService.prepare(this)
+                        } catch (t: Throwable) {
+                            result.error("VPN_PREPARE_FAILED", t.message ?: "无法调用系统 VPN 授权界面", null)
+                            return@setMethodCallHandler
+                        }
                         if (prepareIntent == null) {
                             result.success(true)
                         } else {
                             pendingVpnPrepareResult?.success(false)
                             pendingVpnPrepareResult = result
-                            @Suppress("DEPRECATION")
-                            startActivityForResult(prepareIntent, REQ_VPN_PREPARE)
+                            try {
+                                @Suppress("DEPRECATION")
+                                startActivityForResult(prepareIntent, REQ_VPN_PREPARE)
+                            } catch (t: Throwable) {
+                                pendingVpnPrepareResult = null
+                                result.error("VPN_PREPARE_FAILED", t.message ?: "无法打开系统 VPN 授权界面", null)
+                            }
                         }
                     }
                     "startVpn" -> {
                         requestNotificationPermissionIfNeeded()
                         val options = VpnOptions.fromMap(call.arguments as? Map<String, Any?>)
-                        val prepareIntent = VpnService.prepare(this)
+                        val prepareIntent = try {
+                            VpnService.prepare(this)
+                        } catch (t: Throwable) {
+                            result.success(
+                                mapOf(
+                                    "started" to false,
+                                    "needsPermission" to false,
+                                    "message" to (t.message ?: "无法查询系统 VPN 授权状态"),
+                                ),
+                            )
+                            return@setMethodCallHandler
+                        }
                         if (prepareIntent != null) {
                             result.success(
                                 mapOf(
@@ -269,27 +304,75 @@ class MainActivity : FlutterActivity() {
                                 action = MeridianVpnService.ACTION_START
                                 putExtra(MeridianVpnService.EXTRA_OPTIONS_JSON, options.toJson())
                             }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                startForegroundService(intent)
-                            } else {
-                                startService(intent)
+                            try {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    startForegroundService(intent)
+                                } else {
+                                    startService(intent)
+                                }
+                                result.success(mapOf("started" to true, "needsPermission" to false))
+                            } catch (t: Throwable) {
+                                result.success(
+                                    mapOf(
+                                        "started" to false,
+                                        "needsPermission" to false,
+                                        "message" to (t.message ?: "启动前台 VPN 服务失败"),
+                                    ),
+                                )
                             }
-                            result.success(mapOf("started" to true, "needsPermission" to false))
                         }
                     }
                     "stopVpn" -> {
-                        val intent = Intent(this, MeridianVpnService::class.java).apply {
-                            action = MeridianVpnService.ACTION_STOP
-                        }
-                        try {
-                            stopService(intent)
-                        } catch (_: Throwable) {
-                            try {
-                                startService(intent)
-                            } catch (_: Throwable) {
-                            }
-                        }
+                        MeridianVpnService.requestStop(applicationContext)
                         result.success(true)
+                    }
+                    "getLastVpnOptions" -> {
+                        val raw = getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+                            .getString(KEY_LAST_OPTIONS, null)
+                        result.success(raw)
+                    }
+                    "saveVpnOptions" -> {
+                        val raw = call.argument<String>("optionsJson")
+                        if (raw.isNullOrBlank()) {
+                            result.error("INVALID_OPTIONS", "optionsJson is empty", null)
+                        } else {
+                            val normalized = try {
+                                VpnOptions.fromJson(raw).toJson()
+                            } catch (t: Throwable) {
+                                result.error("INVALID_OPTIONS", t.message, null)
+                                return@setMethodCallHandler
+                            }
+                            getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+                                .edit()
+                                .putString(KEY_LAST_OPTIONS, normalized)
+                                .apply()
+                            result.success(true)
+                        }
+                    }
+                    "getAppDirs" -> {
+                        val noBackup = noBackupFilesDir.apply { mkdirs() }
+                        val files = filesDir.apply { mkdirs() }
+                        val cache = cacheDir.apply { mkdirs() }
+                        result.success(
+                            mapOf(
+                                "noBackupDir" to noBackup.absolutePath,
+                                "filesDir" to files.absolutePath,
+                                "cacheDir" to cache.absolutePath,
+                            ),
+                        )
+                    }
+                    "isIgnoringBatteryOptimizations" -> {
+                        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            try {
+                                getSystemService(PowerManager::class.java)
+                                    ?.isIgnoringBatteryOptimizations(packageName) ?: false
+                            } catch (_: Throwable) {
+                                false
+                            }
+                        } else {
+                            true
+                        }
+                        result.success(ignoring)
                     }
                     "getVpnState" -> result.success(VpnRuntimeState.toEventMap())
                     "getInstalledApps" -> {
@@ -400,6 +483,7 @@ class MainActivity : FlutterActivity() {
                         val desired = call.argument<Boolean>("enabled") ?: false
                         prefs.edit().putBoolean("speed_notification", desired).apply()
                         VpnRuntimeState.speedNotificationEnabled = desired
+                        MeridianVpnService.refreshSpeedNotification(desired)
                         result.success(
                             mapOf(
                                 "ok" to true,
@@ -413,11 +497,7 @@ class MainActivity : FlutterActivity() {
                         val desired = call.argument<Boolean>("enabled") ?: false
                         prefs.edit().putBoolean("hide_recents", desired).apply()
                         try {
-                            val am = getSystemService(android.app.ActivityManager::class.java)
-                            val tasks = am?.appTasks ?: emptyList()
-                            for (task in tasks) {
-                                task.setExcludeFromRecents(desired)
-                            }
+                            applyHideRecentsPreference(desired)
                             result.success(
                                 mapOf(
                                     "ok" to true,
@@ -455,15 +535,20 @@ class MainActivity : FlutterActivity() {
                                 putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
                             }
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, REQ_PICK_FILE)
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQ_PICK_FILE)
+                        } catch (t: Throwable) {
+                            pendingPickFileResult = null
+                            result.error("PICKER_UNAVAILABLE", t.message ?: "无法打开系统文件选择器", null)
+                        }
                     }
                     "saveFile" -> {
                         val bytes = call.argument<ByteArray>("bytes")
                         val suggested = call.argument<String>("suggestedName") ?: "backup.wyj"
                         val mime = call.argument<String>("mimeType") ?: "application/octet-stream"
                         if (bytes == null || bytes.size > MAX_SAF_BYTES) {
-                            result.error("INVALID_SIZE", "File bytes null or exceed 24 MiB limit", null)
+                            result.error("FILE_TOO_LARGE", "File bytes null or exceed 24 MiB limit", null)
                             return@setMethodCallHandler
                         }
                         pendingSaveFileResult?.success(null)
@@ -474,14 +559,32 @@ class MainActivity : FlutterActivity() {
                             type = mime
                             putExtra(Intent.EXTRA_TITLE, sanitizeFileName(suggested))
                         }
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(intent, REQ_SAVE_FILE)
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, REQ_SAVE_FILE)
+                        } catch (t: Throwable) {
+                            pendingSaveFileResult = null
+                            pendingSaveFileBytes = null
+                            result.error("PICKER_UNAVAILABLE", t.message ?: "无法打开系统保存对话框", null)
+                        }
+                    }
+                    "deleteStagedFile" -> {
+                        val path = call.argument<String>("path").orEmpty()
+                        ioPool.execute {
+                            val deleted = deleteStagedFileSafely(path)
+                            mainHandler.post { result.success(deleted) }
+                        }
                     }
                     "scanQr" -> {
                         pendingScanQrResult?.success(null)
                         pendingScanQrResult = result
-                        @Suppress("DEPRECATION")
-                        startActivityForResult(Intent(this, QrScannerActivity::class.java), REQ_SCAN_QR)
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(Intent(this, QrScannerActivity::class.java), REQ_SCAN_QR)
+                        } catch (t: Throwable) {
+                            pendingScanQrResult = null
+                            result.error("QR_UNAVAILABLE", t.message ?: "无法打开二维码扫描界面", null)
+                        }
                     }
                     "encryptSecret" -> {
                         val plaintext = call.argument<String>("plaintext") ?: ""
@@ -513,8 +616,10 @@ class MainActivity : FlutterActivity() {
                     }
                     "deleteSecretKey" -> {
                         try {
-                            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-                            if (ks.containsAlias(KEYSTORE_ALIAS)) ks.deleteEntry(KEYSTORE_ALIAS)
+                            synchronized(CoreRuntime.keystoreLock) {
+                                val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                                if (ks.containsAlias(KEYSTORE_ALIAS)) ks.deleteEntry(KEYSTORE_ALIAS)
+                            }
                             result.success(true)
                         } catch (_: Throwable) {
                             result.success(false)
@@ -557,10 +662,12 @@ class MainActivity : FlutterActivity() {
                     }
                     "installApk" -> {
                         val apkPath = call.argument<String>("apkPath").orEmpty()
+                        val expectedSha256 = call.argument<String>("expectedSha256").orEmpty()
                         ioPool.execute {
                             val res = MeridianUpdateBridge.installApk(
                                 context = applicationContext,
                                 apkPath = apkPath,
+                                expectedSha256 = expectedSha256,
                             )
                             mainHandler.post { result.success(res) }
                         }
@@ -574,16 +681,20 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleExternalIntent(intent)
     }
 
     private fun handleExternalIntent(intent: Intent?) {
-        val action = intent?.action ?: return
+        if (intent == null) return
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val action = intent.action ?: return
         when (action) {
             ACTION_START_VPN, ACTION_STOP_VPN, ACTION_TOGGLE_VPN -> {
-                // Reject unauthenticated direct launches of MainActivity; only accept
-                // intents forwarded by signature-protected ExternalControlActivity.
                 val token = intent.getStringExtra(EXTRA_INTERNAL_TOKEN)
+                // Clear handled action/token so config change or Recents never replays it.
+                intent.action = null
+                intent.removeExtra(EXTRA_INTERNAL_TOKEN)
                 if (!VpnRuntimeState.consumeInternalIntentToken(token)) {
                     emitEvent(
                         mapOf(
@@ -593,7 +704,11 @@ class MainActivity : FlutterActivity() {
                     )
                     return
                 }
-                emitEvent(mapOf("type" to "external_action", "action" to action))
+                if (eventSink == null) {
+                    pendingExternalAction = action
+                } else {
+                    emitEvent(mapOf("type" to "external_action", "action" to action))
+                }
             }
         }
     }
@@ -616,8 +731,14 @@ class MainActivity : FlutterActivity() {
                     return
                 }
                 ioPool.execute {
-                    val staged = copySafUriToPrivateStaging(uri)
-                    mainHandler.post { res.success(staged) }
+                    val outcome = copySafUriToPrivateStaging(uri)
+                    mainHandler.post {
+                        if (outcome.errorCode != null) {
+                            res.error(outcome.errorCode, outcome.errorMessage, null)
+                        } else {
+                            res.success(outcome.path)
+                        }
+                    }
                 }
             }
             REQ_SAVE_FILE -> {
@@ -633,8 +754,13 @@ class MainActivity : FlutterActivity() {
                 }
                 ioPool.execute {
                     val ok = writeSafUriBytes(uri, bytes)
-                    val label = if (ok) queryDisplayName(uri) else null
-                    mainHandler.post { res.success(label) }
+                    mainHandler.post {
+                        if (ok) {
+                            res.success(queryDisplayName(uri))
+                        } else {
+                            res.error("WRITE_FAILED", "写入目标文件失败", null)
+                        }
+                    }
                 }
             }
             REQ_SCAN_QR -> {
@@ -668,14 +794,59 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun copySafUriToPrivateStaging(uri: Uri): String? {
+    private data class SafStageOutcome(
+        val path: String? = null,
+        val errorCode: String? = null,
+        val errorMessage: String? = null,
+    )
+
+    private fun prunePickedImports() {
+        try {
+            val stageDir = File(noBackupFilesDir, "picked_imports")
+            if (!stageDir.isDirectory) return
+            val cutoff = System.currentTimeMillis() - PICKED_IMPORTS_TTL_MS
+            stageDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff) {
+                    f.delete()
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun deleteStagedFileSafely(path: String): Boolean {
+        return try {
+            if (path.isBlank()) return false
+            val stageDir = File(noBackupFilesDir, "picked_imports").canonicalFile
+            val target = File(path).canonicalFile
+            if (target.parentFile != stageDir || !target.isFile) return false
+            target.delete()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun applyHideRecentsPreference(desired: Boolean) {
+        try {
+            val am = getSystemService(ActivityManager::class.java)
+            val tasks = am?.appTasks ?: emptyList()
+            for (task in tasks) {
+                task.setExcludeFromRecents(desired)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun copySafUriToPrivateStaging(uri: Uri): SafStageOutcome {
+        var outFile: File? = null
         return try {
             val stageDir = File(noBackupFilesDir, "picked_imports").apply { mkdirs() }
             val name = sanitizeFileName(queryDisplayName(uri))
-            val outFile = File(stageDir, "${System.currentTimeMillis()}_$name")
+            val target = File(stageDir, "${System.currentTimeMillis()}_$name")
+            outFile = target
             var total = 0
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(outFile).use { output ->
+            val opened = contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(target).use { output ->
                     val buf = ByteArray(16384)
                     while (true) {
                         val n = input.read(buf)
@@ -683,21 +854,30 @@ class MainActivity : FlutterActivity() {
                         total += n
                         if (total > MAX_SAF_BYTES) {
                             output.close()
-                            outFile.delete()
-                            return null
+                            target.delete()
+                            return SafStageOutcome(
+                                errorCode = "FILE_TOO_LARGE",
+                                errorMessage = "所选文件超过 24 MiB 限制",
+                            )
                         }
                         output.write(buf, 0, n)
                     }
                     output.fd.sync()
                 }
-            } ?: return null
-            if (total <= 0) {
-                outFile.delete()
-                return null
+                true
+            } ?: false
+            if (!opened) {
+                target.delete()
+                return SafStageOutcome(errorCode = "READ_FAILED", errorMessage = "无法打开所选文件")
             }
-            outFile.absolutePath
-        } catch (_: Throwable) {
-            null
+            if (total <= 0) {
+                target.delete()
+                return SafStageOutcome(errorCode = "READ_FAILED", errorMessage = "所选文件为空")
+            }
+            SafStageOutcome(path = target.absolutePath)
+        } catch (t: Throwable) {
+            outFile?.delete()
+            SafStageOutcome(errorCode = "READ_FAILED", errorMessage = t.message ?: "读取所选文件失败")
         }
     }
 
@@ -713,7 +893,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun getOrCreateKeystoreKey(): SecretKey {
+    private fun getOrCreateKeystoreKeyLocked(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing = ks.getKey(KEYSTORE_ALIAS, null)
         if (existing is SecretKey) return existing
@@ -731,39 +911,58 @@ class MainActivity : FlutterActivity() {
         return gen.generateKey()
     }
 
-    private fun keystoreEncrypt(plaintext: ByteArray): String {
+    private fun keystoreEncrypt(plaintext: ByteArray): String = synchronized(CoreRuntime.keystoreLock) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKeystoreKey())
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKeystoreKeyLocked())
         val iv = cipher.iv
         val ct = cipher.doFinal(plaintext)
         val combined = ByteArray(1 + iv.size + ct.size)
         combined[0] = iv.size.toByte()
         System.arraycopy(iv, 0, combined, 1, iv.size)
         System.arraycopy(ct, 0, combined, 1 + iv.size, ct.size)
-        return Base64.encodeToString(combined, Base64.NO_WRAP)
+        Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
-    private fun keystoreDecrypt(b64: String): ByteArray {
+    private fun keystoreDecrypt(b64: String): ByteArray = synchronized(CoreRuntime.keystoreLock) {
         val combined = Base64.decode(b64, Base64.NO_WRAP)
+        require(combined.size > 1 + 12 + 16) { "Ciphertext too short" }
         val ivLen = combined[0].toInt() and 0xFF
-        require(ivLen in 12..16 && combined.size > 1 + ivLen + 16)
+        require(ivLen in 12..16 && combined.size > 1 + ivLen + 16) { "Invalid IV length" }
         val iv = combined.copyOfRange(1, 1 + ivLen)
         val ct = combined.copyOfRange(1 + ivLen, combined.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKey(), GCMParameterSpec(128, iv))
-        return cipher.doFinal(ct)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKeyLocked(), GCMParameterSpec(128, iv))
+        cipher.doFinal(ct)
     }
 
-    @Synchronized
     private fun ensureCoreLoaded() {
-        if (!coreLoaded) {
-            Core.load()
-            coreLoaded = true
-            AndroidNetworkObserver.start(applicationContext)
-            Core.updateEventListener { bytes ->
+        CoreRuntime.ensureLoaded(applicationContext)
+        if (eventSink != null && myListenerGen == 0L) {
+            registerCoreEventListener()
+        }
+    }
+
+    private fun registerCoreEventListener() {
+        val gen = CoreRuntime.activeListenerGen.incrementAndGet()
+        myListenerGen = gen
+        Core.updateEventListener { bytes ->
+            if (CoreRuntime.activeListenerGen.get() == gen) {
                 emitEvent(mapOf("type" to "core_event", "payload" to bytes.decodeToString()))
             }
         }
+    }
+
+    private fun unregisterCoreEventListenerIfOwned() {
+        val gen = myListenerGen
+        if (gen != 0L && CoreRuntime.activeListenerGen.compareAndSet(gen, gen + 1L)) {
+            if (CoreRuntime.coreLoaded) {
+                try {
+                    Core.updateEventListener(null)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        myListenerGen = 0L
     }
 
     private fun emitEvent(event: Map<String, Any?>) {
@@ -815,20 +1014,47 @@ class MainActivity : FlutterActivity() {
         return list
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIF_PERM) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            emitEvent(
+                mapOf(
+                    "type" to "device_pref_changed",
+                    "key" to "notifications",
+                    "granted" to granted,
+                ),
+            )
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            CoreRuntime.safeForceGC("activity_trim_$level")
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        CoreRuntime.safeForceGC("activity_low_memory")
+    }
+
     override fun onDestroy() {
         VpnRuntimeState.removeListener(vpnStateListener)
         eventSink = null
-        if (coreLoaded) {
-            try {
-                Core.updateEventListener(null)
-            } catch (_: Throwable) {
-            }
-        }
+        pendingExternalAction = null
+        unregisterCoreEventListenerIfOwned()
+        pendingVpnPrepareResult = null
         pendingSaveFileBytes = null
         pendingPickFileResult = null
         pendingSaveFileResult = null
         pendingScanQrResult = null
-        ioPool.shutdownNow()
         super.onDestroy()
     }
 }

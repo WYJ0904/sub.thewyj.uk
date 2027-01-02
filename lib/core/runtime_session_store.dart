@@ -111,12 +111,25 @@ abstract interface class RuntimeSessionStore {
   Future<void> save(PersistedSessionState state);
 }
 
-/// File-backed atomic store under `%APPDATA%\Meridian\runtime_session.json`.
+/// File-backed atomic store under `%APPDATA%\Meridian\runtime_session.json`
+/// (or Android `noBackupDir`) with serialized writes and `.previous` fallback.
 class FileRuntimeSessionStore implements RuntimeSessionStore {
   FileRuntimeSessionStore({this.fileOverride});
 
+  static String? _androidNoBackupDirOverride;
+
+  /// Configures the exact Android `noBackupFilesDir` reported by native
+  /// `getAppDirs()` before the first read/write.
+  static void configureAndroidNoBackupDir(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isNotEmpty) {
+      _androidNoBackupDirOverride = trimmed;
+    }
+  }
+
   final File? fileOverride;
   int _tmpSeq = 0;
+  Future<void> _writeQueue = Future<void>.value();
 
   File _resolveFile() {
     if (fileOverride != null) return fileOverride!;
@@ -126,12 +139,14 @@ class FileRuntimeSessionStore implements RuntimeSessionStore {
     }
     if (Platform.isAndroid) {
       final sep = Platform.pathSeparator;
-      return File(
-        '${Directory.systemTemp.parent.path}${sep}no_backup${sep}meridian_runtime_session.json',
-      );
+      final dir = _androidNoBackupDirOverride ??
+          '${Directory.systemTemp.parent.path}${sep}no_backup';
+      return File('$dir${sep}meridian_runtime_session.json');
     }
     return File('${Directory.systemTemp.path}/meridian_runtime_session.json');
   }
+
+  File _previousFile(File main) => File('${main.path}.previous');
 
   File? _resolveLegacyAndroidFile() {
     if (!Platform.isAndroid || fileOverride != null) return null;
@@ -139,58 +154,80 @@ class FileRuntimeSessionStore implements RuntimeSessionStore {
     return File('${Directory.systemTemp.path}${sep}meridian_runtime_session.json');
   }
 
-  @override
-  Future<PersistedSessionState> load() async {
+  Future<PersistedSessionState?> _tryRead(File file) async {
     try {
-      final f = _resolveFile();
-      if (!await f.exists()) {
-        final legacy = _resolveLegacyAndroidFile();
-        if (legacy != null && await legacy.exists()) {
-          try {
-            await f.parent.create(recursive: true);
-            await legacy.copy(f.path);
-          } catch (_) {
-            final decoded = jsonDecode(await legacy.readAsString());
-            if (decoded is Map) {
-              return PersistedSessionState.fromJson(
-                Map<String, dynamic>.from(decoded),
-              );
-            }
-            return const PersistedSessionState();
-          }
-        } else {
-          return const PersistedSessionState();
-        }
-      }
-      final decoded = jsonDecode(await f.readAsString());
+      if (!await file.exists()) return null;
+      final decoded = jsonDecode(await file.readAsString());
       if (decoded is Map) {
         return PersistedSessionState.fromJson(
           Map<String, dynamic>.from(decoded),
         );
       }
     } catch (_) {}
+    return null;
+  }
+
+  Future<void> _atomicWriteString(File target, String content) async {
+    await target.parent.create(recursive: true);
+    final tmp = File(
+      '${target.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_${++_tmpSeq}.tmp',
+    );
+    try {
+      await tmp.writeAsString(content, flush: true);
+      if (await target.exists()) {
+        final prev = _previousFile(target);
+        final prevTmp = File('${prev.path}.${++_tmpSeq}.tmp');
+        try {
+          await prevTmp.writeAsBytes(await target.readAsBytes(), flush: true);
+          await prevTmp.rename(prev.path);
+        } catch (_) {
+          try {
+            if (await prevTmp.exists()) await prevTmp.delete();
+          } catch (_) {}
+        }
+      }
+      await tmp.rename(target.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  @override
+  Future<PersistedSessionState> load() async {
+    final f = _resolveFile();
+    final mainState = await _tryRead(f);
+    if (mainState != null) return mainState;
+
+    final prevState = await _tryRead(_previousFile(f));
+    if (prevState != null) return prevState;
+
+    final legacy = _resolveLegacyAndroidFile();
+    if (legacy != null) {
+      final legacyState = await _tryRead(legacy);
+      if (legacyState != null) {
+        try {
+          await _atomicWriteString(
+            f,
+            const JsonEncoder.withIndent('  ').convert(legacyState.toJson()),
+          );
+        } catch (_) {}
+        return legacyState;
+      }
+    }
     return const PersistedSessionState();
   }
 
   @override
-  Future<void> save(PersistedSessionState state) async {
+  Future<void> save(PersistedSessionState state) {
+    final encoded = const JsonEncoder.withIndent('  ').convert(state.toJson());
     final f = _resolveFile();
-    await f.parent.create(recursive: true);
-    final tmp = File(
-      '${f.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_${++_tmpSeq}.tmp',
-    );
-    try {
-      await tmp.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(state.toJson()),
-        flush: true,
-      );
-      await tmp.rename(f.path);
-    } catch (e) {
-      if (await tmp.exists()) {
-        await tmp.delete();
-      }
-      rethrow;
-    }
+    _writeQueue = _writeQueue
+        .catchError((_) {})
+        .then((_) => _atomicWriteString(f, encoded));
+    return _writeQueue;
   }
 }
 

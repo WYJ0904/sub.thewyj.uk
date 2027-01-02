@@ -44,8 +44,8 @@ class _MeridianRevealState extends State<MeridianReveal>
   late final size = progress.drive(
     CurveTween(curve: const Cubic(.3, .08, .35, 1)),
   );
-  bool systemReduced = false;
-  bool get instant => systemReduced || widget.reduced;
+  bool scopeReduced = false;
+  bool get instant => scopeReduced || widget.reduced;
   void finished(AnimationStatus status) {
     if (!instant && status == AnimationStatus.dismissed && mounted) {
       setState(() {});
@@ -55,7 +55,7 @@ class _MeridianRevealState extends State<MeridianReveal>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    systemReduced = MediaQuery.disableAnimationsOf(context);
+    scopeReduced = MeridianMotionScope.of(context).isReducedOrOff;
     if (instant) progress.value = widget.open ? 1 : 0;
   }
 
@@ -309,7 +309,7 @@ class _MeridianSwitchMotionState extends State<MeridianSwitchMotion> {
         curve: const Cubic(.3, .08, .35, 1),
         child: control,
         builder: (context, t, child) {
-          final moving = level.isReducedOrOff || t != destination;
+          final moving = !level.isOff && t != destination;
           if (level.isOff) t = destination;
           final diameter = 16 + 8 * t;
           return Stack(

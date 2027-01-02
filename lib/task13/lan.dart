@@ -14,6 +14,8 @@ import 'records.dart';
 
 typedef Verify = Future<bool> Function(String peer, String digits);
 const _timeout = Duration(seconds: 75);
+const _preAuthTimeout = Duration(seconds: 5);
+const _preAuthMaxBytes = 16 * 1024;
 const int _ifTypeEthernet = 6;
 const int _ifTypeWifi = 71;
 const int _ipDadStatePreferred = 4;
@@ -200,11 +202,26 @@ List<LanInterface> selectWindowsLanInterfaces(
       excludedIps.add(rawIp);
       final pfx = a.ipv4PrefixLengths[rawIp];
       if (pfx != null &&
-          pfx >= 16 &&
+          pfx >= 8 &&
           pfx <= 32 &&
           (cat == TunAdapterCategory.ownTun ||
               cat == TunAdapterCategory.foreignProxyTun)) {
-        excludedCidrs.add('$rawIp/$pfx');
+        // Avoid blacklisting an entire 10.0.0.0/8 corporate/home LAN when a
+        // physical default-gateway interface lives there; only widen to /8-/11
+        // when no physical gateway NIC shares that prefix.
+        final overlapsPhysicalGw = pfx < 12 &&
+            adapters.any(
+              (other) =>
+                  other.classify() == TunAdapterCategory.physical &&
+                  other.isUp &&
+                  gwIfIndexes.contains(other.index) &&
+                  other.ipv4Addresses.any(
+                    (oip) => ipv4AddressOverlapsCidr(oip, '$rawIp/$pfx'),
+                  ),
+            );
+        if (!overlapsPhysicalGw) {
+          excludedCidrs.add('$rawIp/$pfx');
+        }
       }
     }
   }
@@ -326,7 +343,7 @@ Json createIdentity() {
     priv,
     keys.publicKey as ECPublicKey,
   );
-  final pem = X509Utils.generateSelfSignedCertificate(priv, csr, 365);
+  final pem = X509Utils.generateSelfSignedCertificate(priv, csr, 3650);
   return {
     'cert': pem,
     'key': CryptoUtils.encodeEcPrivateKeyToPem(priv),
@@ -365,11 +382,12 @@ class _Channel {
     return b.takeBytes();
   }
 
-  Future<Json> read() async {
-    final n = ByteData.sublistView(await _read(4).timeout(_timeout))
-        .getUint32(0);
-    check(n > 0 && n <= maxBytes);
-    return decode(await _read(n).timeout(_timeout));
+  Future<Json> read({Duration? timeout, int? maxFrameBytes}) async {
+    final limit = timeout ?? _timeout;
+    final cap = maxFrameBytes ?? maxBytes;
+    final n = ByteData.sublistView(await _read(4).timeout(limit)).getUint32(0);
+    check(n > 0 && n <= cap);
+    return decode(await _read(n).timeout(limit));
   }
 
   void close() {
@@ -429,6 +447,13 @@ class Lan {
         }),
       );
     }, onError: (Object _) {});
+    if (peers.isNotEmpty) {
+      try {
+        await advertise();
+      } catch (_) {
+        // Best-effort beacon: port may already be bound in multi-instance tests.
+      }
+    }
   }
 
   String invite({Duration ttl = const Duration(minutes: 2)}) {
@@ -443,20 +468,25 @@ class Lan {
   void cancelInvite() {
     _once = null;
     _expiry?.cancel();
-    _beacon?.close();
-    _beacon = null;
+    // Keep UDP discovery beacon alive while already-paired peers exist (T1-P1-14).
+    if (!hosting || peers.isEmpty) {
+      _beacon?.close();
+      _beacon = null;
+    }
   }
 
   static const _discoveryPort = 47913;
   static const _beaconCooldown = Duration(milliseconds: 500);
   Future<void> advertise({int discoveryPort = _discoveryPort}) async {
-    check(_once != null);
+    check(hosting && (inviting || peers.isNotEmpty));
+    _beacon?.close();
+    _beacon = null;
     final socket = await RawDatagramSocket.bind(
       InternetAddress.anyIPv4,
       discoveryPort,
-      reuseAddress: true,
+      reuseAddress: !Platform.isWindows,
     );
-    if (_once == null) {
+    if (!hosting || (!inviting && peers.isEmpty)) {
       socket.close();
       return;
     }
@@ -499,7 +529,10 @@ class Lan {
         final m = RegExp(r'^WYJ1 (\d{1,5})$')
             .firstMatch(ascii.decode(d.data, allowInvalid: true));
         if (m != null && found.length < 32) {
-          found.add('${d.address.address}:${m[1]}');
+          final p = int.tryParse(m[1]!);
+          if (p != null && p >= 1 && p <= 65535) {
+            found.add('${d.address.address}:$p');
+          }
         }
       });
       final payload = ascii.encode('WYJ1?');
@@ -533,7 +566,10 @@ class Lan {
   Future<void> _serve(_Channel c) async {
     final nonce = token();
     await c.send({'nonce': nonce, 'id': vault.actor});
-    final req = await c.read();
+    final req = await c.read(
+      timeout: _preAuthTimeout,
+      maxFrameBytes: _preAuthMaxBytes,
+    );
     final id = req['id'] as String;
     check(
       req['nonce'] is String &&
@@ -600,7 +636,9 @@ class Lan {
       rawPort as int,
       context: SecurityContext(withTrustedRoots: false)
         ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2,
-      onBadCertificate: (cert) => _pin(cert) == endpoint['pin'],
+      onBadCertificate: (cert) =>
+          endpoint['pin'] is String &&
+          constantTimeEquals(_pin(cert), endpoint['pin'] as String),
       timeout: const Duration(seconds: 8),
     );
     final c = _Channel(socket);
@@ -608,7 +646,8 @@ class Lan {
     try {
       final cert = socket.peerCertificate!;
       check(
-        _pin(cert) == endpoint['pin'] &&
+        endpoint['pin'] is String &&
+            constantTimeEquals(_pin(cert), endpoint['pin'] as String) &&
             cert.endValidity.isAfter(DateTime.now()) &&
             cert.startValidity.isBefore(DateTime.now()),
       );
@@ -670,7 +709,12 @@ class Lan {
         'known': vault.summary,
       });
       final result = await c.read();
-      check(peers[id]?['secret'] == ep['secret']);
+      final savedSecret = peers[id]?['secret'];
+      check(
+        savedSecret is String &&
+            ep['secret'] is String &&
+            constantTimeEquals(savedSecret, ep['secret'] as String),
+      );
       await vault.merge(result['changes']);
     });
   }
@@ -735,12 +779,25 @@ class Lan {
   }
 
   Future<void> forget(String id) async {
-    if (peers[id]?['host'] != null) await sync(id, revoke: true);
+    if (peers[id]?['host'] != null) {
+      try {
+        await sync(id, revoke: true);
+      } catch (_) {
+        // Always allow revoking local trust even if peer is offline/unreachable (T4-P2-09).
+      }
+    }
     await _bind(id, null);
+    if (peers.isEmpty && !inviting) {
+      _beacon?.close();
+      _beacon = null;
+    }
   }
 
   Future<void> close() async {
-    cancelInvite();
+    _once = null;
+    _expiry?.cancel();
+    _beacon?.close();
+    _beacon = null;
     final s = _server;
     _server = null;
     for (final c in _sessions.toList()) {

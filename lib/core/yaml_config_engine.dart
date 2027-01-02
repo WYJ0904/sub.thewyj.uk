@@ -14,8 +14,9 @@ import 'package:yaml_edit/yaml_edit.dart';
 import 'subscription_models.dart';
 
 /// Bounded, alias-bomb-safe YAML loader matching Task 13/15 security limits.
-/// Rejects null bytes, oversized documents, alias expansions (`*alias`),
-/// excessive nesting depth, event floods, and oversized scalars.
+/// Rejects null bytes, oversized documents, cyclic or excessive alias
+/// expansions (`*alias` / billion-laughs bombs), excessive nesting depth,
+/// event floods, and oversized scalars while supporting benign anchors/aliases.
 YamlNode safeLoadYamlNode(
   String rawYaml, {
   int maxChars = 20 * 1024 * 1024,
@@ -23,6 +24,9 @@ YamlNode safeLoadYamlNode(
   int maxEvents = 120000,
   int maxScalarLength = 65536,
   bool allowAnchors = true,
+  int maxAnchors = 64,
+  int maxAliasRefs = 256,
+  int maxAliasDepth = 4,
 }) {
   if (rawYaml.length > maxChars) {
     throw FormatException('YAML 内容超过大小上限 (${maxChars ~/ (1024 * 1024)} MB)');
@@ -33,7 +37,33 @@ YamlNode safeLoadYamlNode(
   final parser = Parser(rawYaml);
   var depth = 0;
   var events = 0;
+  var expandedEvents = 0;
   var docCount = 0;
+  var anchorCount = 0;
+  var aliasRefCount = 0;
+
+  final anchorExpandedCost = <String, int>{};
+  final anchorAliasDepth = <String, int>{};
+  final openAnchors = <({String? anchor, int cost, int maxChildAliasDepth})>[];
+  final openAnchorNames = <String>{};
+
+  void addCost(int c, {int childAliasDepth = 0}) {
+    expandedEvents += c;
+    if (expandedEvents > maxEvents) {
+      throw const FormatException('YAML 展开节点数量超限，已拒绝解析以防 YAML 炸弹');
+    }
+    for (var i = 0; i < openAnchors.length; i++) {
+      final frame = openAnchors[i];
+      openAnchors[i] = (
+        anchor: frame.anchor,
+        cost: frame.cost + c,
+        maxChildAliasDepth: childAliasDepth > frame.maxChildAliasDepth
+            ? childAliasDepth
+            : frame.maxChildAliasDepth,
+      );
+    }
+  }
+
   while (true) {
     final e = parser.parse();
     if (++events > maxEvents) {
@@ -46,7 +76,26 @@ YamlNode safeLoadYamlNode(
       }
     }
     if (e is AliasEvent) {
-      throw const FormatException('已禁止 YAML 别名引用 (*alias) 以防 YAML 炸弹');
+      if (!allowAnchors) {
+        throw const FormatException('已禁止 YAML 别名引用 (*alias)');
+      }
+      final name = e.name;
+      if (openAnchorNames.contains(name)) {
+        throw FormatException('检测到循环 YAML 别名引用 (*$name)');
+      }
+      final cost = anchorExpandedCost[name];
+      if (cost == null) {
+        throw FormatException('引用了未定义的 YAML 锚点 (*$name)');
+      }
+      if (++aliasRefCount > maxAliasRefs) {
+        throw FormatException('YAML 别名引用次数超限 ($maxAliasRefs)，已拒绝解析');
+      }
+      final refDepth = (anchorAliasDepth[name] ?? 0) + 1;
+      if (refDepth > maxAliasDepth) {
+        throw FormatException('YAML 别名嵌套层数超过上限 ($maxAliasDepth)，已拒绝解析');
+      }
+      addCost(cost, childAliasDepth: refDepth);
+      continue;
     }
     if (!allowAnchors) {
       if (e is MappingStartEvent && (e.anchor != null || e.tag != null)) {
@@ -69,14 +118,44 @@ YamlNode safeLoadYamlNode(
           e.tag != 'tag:yaml.org,2002:null') {
         throw FormatException('已禁止非标准 YAML 标签: ${e.tag}');
       }
+      if (e.anchor != null) {
+        if (!allowAnchors) {
+          throw const FormatException('已禁止 YAML 锚点/标签');
+        }
+        if (++anchorCount > maxAnchors) {
+          throw FormatException('YAML 锚点数量超过上限 ($maxAnchors)');
+        }
+        anchorExpandedCost[e.anchor!] = 1;
+        anchorAliasDepth[e.anchor!] = 0;
+      }
+      addCost(1);
     }
     if (e is MappingStartEvent || e is SequenceStartEvent) {
       if (++depth > maxDepth) {
         throw FormatException('YAML 嵌套深度超过上限 ($maxDepth)');
       }
+      final anchor = e is MappingStartEvent
+          ? e.anchor
+          : (e as SequenceStartEvent).anchor;
+      if (anchor != null) {
+        if (++anchorCount > maxAnchors) {
+          throw FormatException('YAML 锚点数量超过上限 ($maxAnchors)');
+        }
+        openAnchorNames.add(anchor);
+      }
+      openAnchors.add((anchor: anchor, cost: 1, maxChildAliasDepth: 0));
+      addCost(1);
     }
     if (e.type == EventType.mappingEnd || e.type == EventType.sequenceEnd) {
       depth--;
+      if (openAnchors.isNotEmpty) {
+        final finished = openAnchors.removeLast();
+        if (finished.anchor != null) {
+          openAnchorNames.remove(finished.anchor);
+          anchorExpandedCost[finished.anchor!] = finished.cost;
+          anchorAliasDepth[finished.anchor!] = finished.maxChildAliasDepth;
+        }
+      }
     }
     if (e.type == EventType.streamEnd) break;
   }
@@ -922,14 +1001,34 @@ class LosslessYamlConfigEditor {
     }
     // Update changed or added keys
     for (final entry in nextMap.entries) {
-      final before = jsonEncode(baseMap[entry.key]);
-      final after = jsonEncode(entry.value);
+      final before = _safeJsonEncode(baseMap[entry.key]);
+      final after = _safeJsonEncode(entry.value);
       if (!baseMap.containsKey(entry.key) || before != after) {
         editor.update([entry.key], entry.value);
       }
     }
     return editor.toString();
   }
+
+  static dynamic _sanitizeForJson(dynamic value) {
+    if (value is double && !value.isFinite) {
+      if (value.isNaN) return '__NaN__';
+      return value.isNegative ? '__-Infinity__' : '__+Infinity__';
+    }
+    if (value is List) {
+      return [for (final item in value) _sanitizeForJson(item)];
+    }
+    if (value is Map) {
+      return <String, dynamic>{
+        for (final e in value.entries)
+          e.key.toString(): _sanitizeForJson(e.value),
+      };
+    }
+    return value;
+  }
+
+  static String _safeJsonEncode(dynamic value) =>
+      jsonEncode(_sanitizeForJson(value));
 
   static Map<String, dynamic> _deepMergeMap(
     Map<String, dynamic> target,
@@ -951,7 +1050,7 @@ class LosslessYamlConfigEditor {
 
   static Map<String, dynamic>? _safeMap(String rawYaml) {
     try {
-      final node = loadYamlNode(rawYaml);
+      final node = safeLoadYamlNode(rawYaml);
       if (node is YamlMap) {
         return normalizeYamlValue(node) as Map<String, dynamic>;
       }

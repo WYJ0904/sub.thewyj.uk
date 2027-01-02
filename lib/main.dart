@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +8,7 @@ import 'core/legacy_migration.dart';
 import 'core/log_redactor.dart';
 import 'core/mihomo_models.dart';
 import 'emoji/emoji.dart';
+import 'globe/flag_globe_state_machine.dart' show AppVisibilityChangedEvent;
 import 'models/app_state.dart';
 import 'models/mock_data.dart';
 import 'models/ui_preferences.dart';
@@ -192,9 +194,30 @@ class TheWyjPrototypeApp extends StatefulWidget {
   State<TheWyjPrototypeApp> createState() => _TheWyjPrototypeAppState();
 }
 
-class _TheWyjPrototypeAppState extends State<TheWyjPrototypeApp> {
+class _TheWyjPrototypeAppState extends State<TheWyjPrototypeApp>
+    with WidgetsBindingObserver {
+  bool? _lastDarkTitleBar;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final isForeground =
+        state == AppLifecycleState.resumed ||
+        (defaultTargetPlatform == TargetPlatform.windows &&
+            state == AppLifecycleState.inactive);
+    widget.state.globeStateMachine.dispatch(
+      AppVisibilityChangedEvent(isForeground),
+    );
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     hubs[widget.state]?.dispose();
     widget.state.dispose();
     super.dispose();
@@ -213,22 +236,50 @@ class _TheWyjPrototypeAppState extends State<TheWyjPrototypeApp> {
               ? 'Meridian'
               : 'Meridian (模拟调试)',
           debugShowCheckedModeBanner: false,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [
+            Locale('zh', 'CN'),
+            Locale('en'),
+          ],
           theme: lightTheme,
           darkTheme: darkTheme,
           themeMode: widget.state.themeMode,
           themeAnimationDuration: MeridianMotion.themeDuration(widget.state.motionPreference),
           builder: (context, child) {
             final isDark = Theme.of(context).brightness == Brightness.dark;
-            return AnnotatedRegion<SystemUiOverlayStyle>(
-              value: SystemUiOverlayStyle(
-                statusBarColor: Colors.transparent,
-                systemNavigationBarColor: Colors.transparent,
-                statusBarIconBrightness:
-                    isDark ? Brightness.light : Brightness.dark,
-                systemNavigationBarIconBrightness:
-                    isDark ? Brightness.light : Brightness.dark,
+            final bridge = widget.state.coreSession?.desktopBridge;
+            if (bridge != null && bridge.isSupported && _lastDarkTitleBar != isDark) {
+              _lastDarkTitleBar = isDark;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                unawaited(bridge.setDarkTitleBar(isDark));
+              });
+            }
+            final mq = MediaQuery.of(context);
+            final level = mq.disableAnimations && !widget.state.motionPreference.isOff
+                ? MotionPreference.reduced
+                : widget.state.motionPreference;
+            final theme = level.isReducedOrOff
+                ? Theme.of(context).copyWith(splashFactory: NoSplash.splashFactory)
+                : Theme.of(context);
+            return MeridianMotionScope(
+              level: level,
+              child: MediaQuery(
+                data: mq.copyWith(disableAnimations: level.isOff),
+                child: Theme(
+                  data: theme,
+                  child: AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: SystemUiOverlayStyle(
+                      statusBarColor: Colors.transparent,
+                      systemNavigationBarColor: Colors.transparent,
+                      statusBarIconBrightness:
+                          isDark ? Brightness.light : Brightness.dark,
+                      systemNavigationBarIconBrightness:
+                          isDark ? Brightness.light : Brightness.dark,
+                    ),
+                    child: child ?? const SizedBox.shrink(),
+                  ),
+                ),
               ),
-              child: child ?? const SizedBox.shrink(),
             );
           },
           home: AppUpdateHost(

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'ip_lookup.dart';
 import 'log_redactor.dart';
 import 'mihomo_backend.dart';
 import 'mihomo_models.dart';
+import 'yaml_config_engine.dart';
 
 bool _yamlHasIpv6ProxyServer(YamlMap doc) {
   final proxies = doc['proxies'];
@@ -38,7 +40,26 @@ bool _yamlHasIpv6ProxyServer(YamlMap doc) {
 ///   `ipv6`) completely intact.
 /// - Only mutates the isolated runtime copy inside `mihomo_home/config.yaml`,
 ///   never the user's saved subscription file.
+String _quoteUnquotedIpv6ServerLines(String rawYaml) {
+  final re = RegExp(
+    r'^(\s*(?:-\s+)?server\s*:\s*)([0-9a-fA-F:]+)(\s*(?:#.*)?)$',
+    multiLine: true,
+  );
+  return rawYaml.replaceAllMapped(re, (m) {
+    final prefix = m.group(1)!;
+    final val = m.group(2)!;
+    final suffix = m.group(3)!;
+    if (!val.contains(':')) return m.group(0)!;
+    final parsed = InternetAddress.tryParse(val);
+    if (parsed == null || parsed.type != InternetAddressType.IPv6) {
+      return m.group(0)!;
+    }
+    return '$prefix"$val"$suffix';
+  });
+}
+
 String ensureAndroidRuntimeDns(String rawYaml) {
+  final normalizedYaml = _quoteUnquotedIpv6ServerLines(rawYaml);
   const defaultAndroidDns = <String, dynamic>{
     'enable': true,
     'ipv6': true,
@@ -75,15 +96,15 @@ String ensureAndroidRuntimeDns(String rawYaml) {
   };
 
   try {
-    final doc = loadYamlNode(rawYaml);
+    final doc = safeLoadYamlNode(normalizedYaml);
     if (doc is YamlMap) {
       final dnsNode = doc['dns'];
       final hasEnabledDns = dnsNode is YamlMap && dnsNode['enable'] == true;
       final needsIpv6 = _yamlHasIpv6ProxyServer(doc) && doc['ipv6'] != true;
       if (hasEnabledDns && !needsIpv6) {
-        return rawYaml;
+        return normalizedYaml;
       }
-      final editor = YamlEditor(rawYaml);
+      final editor = YamlEditor(normalizedYaml);
       if (!hasEnabledDns) {
         editor.update(['dns'], defaultAndroidDns);
       }
@@ -92,66 +113,180 @@ String ensureAndroidRuntimeDns(String rawYaml) {
       }
       return editor.toString();
     }
+  } on YamlException catch (e) {
+    throw MihomoCoreException(
+      'config_invalid',
+      'YAML 语法错误：${LogRedactor.sanitizeError(e.message)}',
+    );
+  } on FormatException catch (e) {
+    throw MihomoCoreException(
+      'config_invalid',
+      LogRedactor.sanitizeError(e.message),
+    );
   } catch (_) {
-    // Fall through to safe text patch if YamlEditor cannot mutate a flow/anchor doc.
+    // Non-map or uneditable YAML fails closed below instead of regex patching.
   }
 
-  var result = rawYaml;
-  final hasIpv6Literal = RegExp(
-    r'''server\s*:\s*["']?\[?[0-9a-fA-F]{0,4}:[0-9a-fA-F:]+:[0-9a-fA-F:]*\]?["']?''',
-  ).hasMatch(result);
-  if (hasIpv6Literal) {
-    final ipv6Line = RegExp(r'^ipv6\s*:\s*false\b', multiLine: true);
-    if (ipv6Line.hasMatch(result)) {
-      result = result.replaceFirst(ipv6Line, 'ipv6: true');
-    } else if (!RegExp(r'^ipv6\s*:', multiLine: true).hasMatch(result)) {
-      result = 'ipv6: true\n$result';
+  throw const MihomoCoreException(
+    'config_invalid',
+    '配置文件根节点必须是有效的 YAML 映射对象',
+  );
+}
+
+bool _isAndroidLoopbackController(String rawAddr) {
+  final addr = rawAddr.trim().toLowerCase();
+  if (addr.isEmpty) return true;
+  if (addr.startsWith('unix:') || addr.startsWith('pipe:')) return false;
+  String host = addr;
+  if (addr.startsWith('[')) {
+    final close = addr.indexOf(']');
+    if (close < 0) return false;
+    host = addr.substring(1, close);
+  } else {
+    final colon = addr.lastIndexOf(':');
+    if (colon > 0) host = addr.substring(0, colon);
+  }
+  return host == '127.0.0.1' || host == '::1' || host == 'localhost';
+}
+
+Object? _androidYamlPlain(Object? value) {
+  if (value is YamlMap) {
+    return <String, Object?>{
+      for (final e in value.entries) e.key.toString(): _androidYamlPlain(e.value),
+    };
+  }
+  if (value is YamlList) {
+    return <Object?>[for (final e in value) _androidYamlPlain(e)];
+  }
+  return value;
+}
+
+String _enforceAndroidIsolatedSafety(
+  String rawYaml, {
+  required int mixedPort,
+  required MihomoMode mode,
+  required bool enableIpv6,
+}) {
+  final withDns = ensureAndroidRuntimeDns(rawYaml);
+  final normalized = withDns.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final YamlNode node;
+  try {
+    node = safeLoadYamlNode(normalized);
+  } on YamlException catch (e) {
+    throw MihomoCoreException(
+      'config_invalid',
+      'YAML 语法错误：${LogRedactor.sanitizeError(e.message)}',
+    );
+  } on FormatException catch (e) {
+    throw MihomoCoreException(
+      'config_invalid',
+      LogRedactor.sanitizeError(e.message),
+    );
+  }
+  if (node is! YamlMap) {
+    throw const MihomoCoreException('config_invalid', '配置文件根节点必须是 YAML 映射对象');
+  }
+
+  final editor = YamlEditor(normalized);
+  for (final dropKey in const [
+    'port',
+    'socks-port',
+    'redir-port',
+    'tproxy-port',
+    'external-controller',
+    'external-controller-tls',
+    'external-controller-unix',
+    'external-controller-pipe',
+    'external-ui',
+    'external-ui-url',
+    'secret',
+    'authentication',
+    'listeners',
+  ]) {
+    if (node.containsKey(dropKey)) {
+      try {
+        editor.remove([dropKey]);
+      } catch (_) {}
+    }
+  }
+  editor.update(['mixed-port'], mixedPort);
+  editor.update(['allow-lan'], false);
+  editor.update(['bind-address'], '127.0.0.1');
+  editor.update(['mode'], mode.apiValue);
+  editor.update(['tun'], {'enable': false});
+  if (enableIpv6) {
+    editor.update(['ipv6'], true);
+    if (node['dns'] is YamlMap) {
+      editor.update(['dns', 'ipv6'], true);
+    }
+  }
+  return editor.toString();
+}
+
+({String yaml, int? mixedPort, String? ctrlAddr, String? ctrlSecret})
+_enforceAndroidExactSafety(
+  String rawYaml, {
+  required MihomoMode mode,
+  required bool enableIpv6,
+}) {
+  final withDns = ensureAndroidRuntimeDns(rawYaml);
+  final normalized = withDns.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  final node = safeLoadYamlNode(normalized);
+  if (node is! YamlMap) {
+    throw const MihomoCoreException('config_invalid', '配置文件根节点必须是 YAML 映射对象');
+  }
+  final secretRaw = node['secret']?.toString().trim() ?? '';
+  for (final ctrlKey in const [
+    'external-controller',
+    'external-controller-tls',
+    'external-controller-unix',
+    'external-controller-pipe',
+  ]) {
+    final ctrlVal = node[ctrlKey]?.toString().trim() ?? '';
+    if (ctrlVal.isEmpty) continue;
+    final isLocal =
+        ctrlKey == 'external-controller' && _isAndroidLoopbackController(ctrlVal);
+    if (!isLocal && secretRaw.length < 16) {
+      throw MihomoCoreException(
+        'config_unsafe',
+        '拒绝绑定非回环控制接口 ($ctrlKey)：必须同时配置至少 16 字符的 secret',
+      );
     }
   }
 
-  final fallbackBlock = '''
-
-dns:
-  enable: true
-  ipv6: true
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
-  fake-ip-filter:
-    - '*.lan'
-    - '*.local'
-    - localhost.ptlogin2.qq.com
-    - +.msftconnecttest.com
-    - +.msftncsi.com
-    - time.*.com
-    - ntp.*.com
-    - +.ntp.org.cn
-    - connectivitycheck.gstatic.com
-    - +.connectivitycheck.android.com
-  default-nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-  nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
-    - system
-  proxy-server-nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-    - system
-  fallback:
-    - https://1.1.1.1/dns-query
-    - https://8.8.8.8/dns-query
-  fallback-filter:
-    geoip: true
-    geoip-code: CN
-    ipcidr:
-      - 240.0.0.0/4
-      - 0.0.0.0/32
-''';
-  if (RegExp(r'^\s*dns\s*:', multiLine: true).hasMatch(result)) {
-    return result;
+  final editor = YamlEditor(normalized);
+  editor.update(['mode'], mode.apiValue);
+  final rawTun = node['tun'];
+  if (rawTun is YamlMap && rawTun['enable'] == true) {
+    final tunMap = _androidYamlPlain(rawTun) as Map<String, Object?>;
+    tunMap['enable'] = false;
+    editor.update(['tun'], tunMap);
   }
-  return '$result$fallbackBlock';
+  if (enableIpv6) {
+    editor.update(['ipv6'], true);
+    if (node['dns'] is YamlMap) {
+      editor.update(['dns', 'ipv6'], true);
+    }
+  }
+
+  final mixedRaw = node['mixed-port'];
+  final mixedPort = mixedRaw is int
+      ? mixedRaw
+      : int.tryParse(mixedRaw?.toString().trim() ?? '');
+  final ctrlAddr = node.containsKey('external-controller')
+      ? (node['external-controller']?.toString().trim() ?? '')
+      : null;
+  final ctrlSecret =
+      node.containsKey('secret') ? (node['secret']?.toString().trim() ?? '') : null;
+
+  return (
+    yaml: editor.toString(),
+    mixedPort: (mixedPort != null && mixedPort > 0 && mixedPort <= 65535)
+        ? mixedPort
+        : null,
+    ctrlAddr: ctrlAddr,
+    ctrlSecret: ctrlSecret,
+  );
 }
 
 /// Installed Android application entry for per-app VPN proxy rules.
@@ -273,9 +408,12 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
   Stream<CoreGeoUpdateEvent> get geoUpdates => _geoUpdates.stream;
   final StreamController<Map<String, dynamic>> _vpnStateEvents =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _devicePrefEvents =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   StreamSubscription<dynamic>? _eventSub;
   bool _running = false;
+  bool _starting = false;
   bool _vpnRunning = false;
   String _vpnStateLabel = 'stopped';
   String _vpnError = '';
@@ -283,7 +421,13 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
   String? _activeHomeDir;
   String? _activeConfigPath;
   int _activeMixedPort = IsolatedCoreConfig.defaultMixedPort;
+  int _androidSdkInt = 0;
   int _nextCallId = 0;
+  int _tmpSeq = 0;
+  MihomoMode _activeMode = MihomoMode.rule;
+  Map<String, String> _lastAppliedSelectedMap = const {};
+
+  static const int _maxSpilledResponseBytes = 16 * 1024 * 1024;
 
   AndroidVpnConfig _vpnConfig = const AndroidVpnConfig();
   AndroidVpnConfig get vpnConfig => _vpnConfig;
@@ -291,7 +435,30 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
   String get vpnStateLabel => _vpnStateLabel;
   String get vpnError => _vpnError;
   String get activeNetworkLabel => _activeNetworkLabel;
+  int get androidSdkInt => _androidSdkInt;
   Stream<Map<String, dynamic>> get vpnStateEvents => _vpnStateEvents.stream;
+  Stream<Map<String, dynamic>> get devicePrefEvents => _devicePrefEvents.stream;
+
+  /// Attaches the native `EventChannel` listener early (e.g. during startup)
+  /// so `vpn_state`, `external_action`, and `device_pref_changed` events are
+  /// never missed before the core starts.
+  void attachEventChannel() => _ensureEventListener();
+
+  Future<void> _atomicWriteFile(File target, String content) async {
+    await target.parent.create(recursive: true);
+    final tmp = File(
+      '${target.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_${++_tmpSeq}.tmp',
+    );
+    try {
+      await tmp.writeAsString(content, flush: true);
+      await tmp.rename(target.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
 
   void updateVpnConfig(AndroidVpnConfig next) {
     _vpnConfig = next;
@@ -368,49 +535,73 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
           _vpnStateLabel = (map['state'] as String?) ?? 'stopped';
           _vpnError = (map['error'] as String?) ?? '';
           _activeNetworkLabel = (map['network'] as String?) ?? '未监听';
-          _vpnStateEvents.add(map);
+          if (!_vpnRunning &&
+              (_vpnStateLabel == 'revoked' || _vpnStateLabel == 'error')) {
+            _emitLog(
+              'warning',
+              _vpnError.isNotEmpty
+                  ? 'Android VPN 已中断（$_vpnStateLabel）：$_vpnError'
+                  : 'Android VPN 状态已变更为 $_vpnStateLabel',
+            );
+          }
+          if (!_vpnStateEvents.isClosed) _vpnStateEvents.add(map);
+        } else if (type == 'device_pref_changed') {
+          if (!_devicePrefEvents.isClosed) _devicePrefEvents.add(map);
+          if (!_vpnStateEvents.isClosed) _vpnStateEvents.add(map);
         } else if (type == 'core_event') {
           final raw = map['payload'] as String?;
           if (raw != null && raw.isNotEmpty) {
             try {
               final decoded = jsonDecode(raw);
-              if (decoded is Map && decoded['type'] == 'log') {
-                final data = decoded['data'];
-                if (data is Map) {
-                  _emitLog(
-                    (data['LogLevel'] as String?) ?? 'info',
-                    (data['Payload'] as String?) ?? '',
-                  );
+              if (decoded is Map && decoded['method'] == 'message') {
+                // Unwrap Go messageBatchCall envelope (`{method: "message", arguments: [...]}`).
+                final args = decoded['arguments'];
+                if (args is List) {
+                  for (final item in args) {
+                    _dispatchCoreEventItem(item);
+                  }
+                } else {
+                  _dispatchCoreEventItem(args);
                 }
-              } else if (decoded is Map && decoded['type'] == 'dns') {
-                final data = decoded['data'];
-                if (data is Map && !_dnsQueries.isClosed) {
-                  _dnsQueries.add(
-                    CoreDnsQueryEntry.fromCoreEvent(
-                      Map<String, dynamic>.from(data),
-                    ),
-                  );
-                }
-              } else if (decoded is Map && decoded['type'] == 'geoUpdate') {
-                final data = decoded['data'];
-                if (data is Map && !_geoUpdates.isClosed) {
-                  _geoUpdates.add(
-                    CoreGeoUpdateEvent.fromCoreEvent(
-                      Map<String, dynamic>.from(data),
-                    ),
-                  );
-                }
+              } else {
+                // Single-item fallback for existing unit tests / direct events.
+                _dispatchCoreEventItem(decoded);
               }
             } catch (_) {}
           }
         } else if (type == 'external_action') {
-          _vpnStateEvents.add(map);
+          if (!_vpnStateEvents.isClosed) _vpnStateEvents.add(map);
         }
       },
       onError: (Object err) {
         _emitLog('warning', '原生事件通道异常：$err');
       },
     );
+  }
+
+  void _dispatchCoreEventItem(dynamic item) {
+    if (item is! Map) return;
+    final eventType = item['type'];
+    final data = item['data'];
+    if (data is! Map) return;
+    if (eventType == 'log') {
+      _emitLog(
+        (data['log-level'] as String?) ??
+            (data['LogLevel'] as String?) ??
+            'info',
+        (data['payload'] as String?) ??
+            (data['Payload'] as String?) ??
+            '',
+      );
+    } else if (eventType == 'dns' && !_dnsQueries.isClosed) {
+      _dnsQueries.add(
+        CoreDnsQueryEntry.fromCoreEvent(Map<String, dynamic>.from(data)),
+      );
+    } else if (eventType == 'geoUpdate' && !_geoUpdates.isClosed) {
+      _geoUpdates.add(
+        CoreGeoUpdateEvent.fromCoreEvent(Map<String, dynamic>.from(data)),
+      );
+    }
   }
 
   void _emitLog(String level, String message) {
@@ -424,16 +615,29 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
     );
   }
 
-  Future<dynamic> _invoke(String method, [Map<String, dynamic>? params]) async {
+  Future<dynamic> _invoke(
+    String method, [
+    Map<String, dynamic>? params,
+    Duration callTimeout = const Duration(seconds: 15),
+  ]) async {
     final id = 'and_${++_nextCallId}';
     final req = jsonEncode({
       'id': id,
       'method': method,
       'arguments': params ?? const <String, dynamic>{},
     });
-    final raw = await bridge.invokeMethod<String>('invokeMethod', {'payload': req});
+    final raw = await bridge
+        .invokeMethod<String>('invokeMethod', {'payload': req})
+        .timeout(callTimeout);
     if (raw == null || raw.isEmpty) return null;
-    final decoded = jsonDecode(raw);
+    dynamic decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) {
+      final spilledFile = decoded['file'] as String?;
+      if (spilledFile != null && spilledFile.isNotEmpty) {
+        final homeDir = _activeHomeDir;
+        decoded = await _readSpilledResponseSafely(spilledFile, homeDir);
+      }
+    }
     if (decoded is Map<String, dynamic>) {
       final err = decoded['error'];
       if (err != null && err.toString().isNotEmpty) {
@@ -450,21 +654,72 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
     return decoded;
   }
 
+  static Future<dynamic> _readSpilledResponseSafely(
+    String spilledFilePath,
+    String? homeDir,
+  ) {
+    return Isolate.run<dynamic>(() async {
+      if (homeDir == null || homeDir.isEmpty) {
+        throw const MihomoCoreException(
+          'spill_denied',
+          '拒绝读取未绑定 homeDir 的溢写响应文件',
+        );
+      }
+      final responsesDir =
+          Directory('$homeDir${Platform.pathSeparator}responses');
+      final file = File(spilledFilePath);
+      final rootResolved = responsesDir.resolveSymbolicLinksSync();
+      final fileResolved = file.resolveSymbolicLinksSync();
+      final rootPrefix = rootResolved.endsWith(Platform.pathSeparator)
+          ? rootResolved
+          : '$rootResolved${Platform.pathSeparator}';
+      if (!fileResolved.startsWith(rootPrefix)) {
+        throw const MihomoCoreException(
+          'spill_denied',
+          '拒绝读取越界溢写响应文件',
+        );
+      }
+      try {
+        final stat = await file.stat();
+        if (stat.size > _maxSpilledResponseBytes) {
+          throw const MihomoCoreException(
+            'spill_too_large',
+            '溢写响应文件超过 16 MiB 安全上限',
+          );
+        }
+        final content = await file.readAsString();
+        return jsonDecode(content);
+      } finally {
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
+    });
+  }
+
   @override
   Future<void> start({
     required IsolatedCoreConfig config,
     MihomoMode initialMode = MihomoMode.rule,
     Map<String, String> selectedMap = const {},
   }) async {
+    if (_starting) {
+      throw const MihomoCoreException(
+        'core_starting',
+        'Android 内核正在启动中，请勿重复操作',
+      );
+    }
+    _starting = true;
     _ensureEventListener();
     _status.add(CoreLifecycleStatus.starting);
     try {
       final initInfo = await bridge.invokeMapMethod<String, dynamic>('initCore');
       _activeHomeDir = (initInfo?['homeDir'] as String?) ?? config.homeDir;
+      _androidSdkInt = (initInfo?['sdkInt'] as num?)?.toInt() ?? _androidSdkInt;
       _activeMixedPort = config.mixedPort;
+      _activeMode = initialMode;
 
-      // Ensure a valid config.yaml exists inside mihomo_home before quickSetup
-      // (FlClashCore's quickSetup opens `<home-dir>/config.yaml` unconditionally).
+      // Ensure a valid isolated config.yaml exists inside mihomo_home before quickSetup.
       final homeDir = Directory(_activeHomeDir!);
       if (!homeDir.existsSync()) {
         await homeDir.create(recursive: true);
@@ -474,36 +729,45 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
         final srcFile = File(config.configYamlPath!.trim());
         if (srcFile.existsSync()) {
           final rawYaml = await srcFile.readAsString();
-          await runtimeConfig.writeAsString(
-            ensureAndroidRuntimeDns(rawYaml),
-            flush: true,
+          final safeYaml = _enforceAndroidIsolatedSafety(
+            rawYaml,
+            mixedPort: _activeMixedPort,
+            mode: _activeMode,
+            enableIpv6: _vpnConfig.ipv6,
           );
+          await _atomicWriteFile(runtimeConfig, safeYaml);
           _activeConfigPath = srcFile.path;
         }
       }
       if (!runtimeConfig.existsSync()) {
-        await runtimeConfig.writeAsString(
-          ensureAndroidRuntimeDns(
-            IsolatedCoreConfig.buildIsolatedTestConfigYaml(
-              mixedPort: _activeMixedPort,
-              mode: initialMode.apiValue,
-            ),
+        final safeYaml = _enforceAndroidIsolatedSafety(
+          IsolatedCoreConfig.buildIsolatedTestConfigYaml(
+            mixedPort: _activeMixedPort,
+            mode: _activeMode.apiValue,
           ),
-          flush: true,
+          mixedPort: _activeMixedPort,
+          mode: _activeMode,
+          enableIpv6: _vpnConfig.ipv6,
         );
+        await _atomicWriteFile(runtimeConfig, safeYaml);
         _activeConfigPath = runtimeConfig.path;
       } else if (_activeConfigPath == null || _activeConfigPath!.isEmpty) {
         final existingYaml = await runtimeConfig.readAsString();
-        final patchedYaml = ensureAndroidRuntimeDns(existingYaml);
-        if (patchedYaml != existingYaml) {
-          await runtimeConfig.writeAsString(patchedYaml, flush: true);
+        final safeYaml = _enforceAndroidIsolatedSafety(
+          existingYaml,
+          mixedPort: _activeMixedPort,
+          mode: _activeMode,
+          enableIpv6: _vpnConfig.ipv6,
+        );
+        if (safeYaml != existingYaml) {
+          await _atomicWriteFile(runtimeConfig, safeYaml);
         }
         _activeConfigPath = runtimeConfig.path;
       }
 
       final initJson = jsonEncode({
         'home-dir': _activeHomeDir,
-        'version': 0,
+        'version': _androidSdkInt,
       });
       final setupJson = jsonEncode({
         'selected-map': selectedMap,
@@ -520,27 +784,33 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       }
       await bridge.invokeMethod<bool>('startListener');
       // `quickSetup` ignores a top-level `config` map in core/protocol.go, so
-      // apply runtime general overrides live via `config.update` without
-      // reloading the YAML or clearing `selected-map`.
+      // apply runtime general overrides live via `config.update`.
       try {
         await patchLiveConfig({
           'mixed-port': _activeMixedPort,
           'allow-lan': false,
-          'mode': initialMode.apiValue,
+          'mode': _activeMode.apiValue,
           'log-level': 'info',
           if (_vpnConfig.ipv6) 'ipv6': true,
+          if (_vpnConfig.ipv6) 'dns': {'ipv6': true},
         });
       } catch (e) {
         _emitLog('warning', 'Android 运行时通用参数更新失败：$e');
       }
+      try {
+        await _invoke('log.start', const <String, dynamic>{});
+      } catch (_) {}
+      _lastAppliedSelectedMap = Map<String, String>.from(selectedMap);
       _running = true;
       _status.add(CoreLifecycleStatus.running);
-      _emitLog('info', 'Android 内置 Mihomo v1.19.34 内核已启动（端口 $_activeMixedPort）');
+      _emitLog('info', 'Android 内置 Mihomo v1.19.34 内核已启动（端口 $_activeMixedPort，SDK=$_androidSdkInt）');
     } catch (e) {
       _running = false;
       _status.add(CoreLifecycleStatus.error);
-      _emitLog('error', 'Android 内核启动失败：$e');
+      _emitLog('error', 'Android 内核启动失败：${LogRedactor.sanitizeError(e)}');
       rethrow;
+    } finally {
+      _starting = false;
     }
   }
 
@@ -548,12 +818,84 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
   Future<void> stop() async {
     _status.add(CoreLifecycleStatus.stopping);
     try {
+      await _invoke('log.stop', const <String, dynamic>{}, const Duration(seconds: 2));
+    } catch (_) {}
+    try {
       await stopVpn();
       await bridge.invokeMethod<bool>('stopListener');
     } catch (_) {}
     _running = false;
     _status.add(CoreLifecycleStatus.stopped);
     _emitLog('info', 'Android 内置 Mihomo 内核已停止');
+  }
+
+  /// Queries native Android app directories (`noBackupDir`, `filesDir`, `cacheDir`).
+  Future<Map<String, String>?> getAppDirs() async {
+    try {
+      final raw = await bridge.invokeMapMethod<String, dynamic>('getAppDirs');
+      if (raw == null) return null;
+      return {
+        for (final e in raw.entries)
+          if (e.value != null) e.key: e.value.toString(),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads persisted native VPN options from SharedPreferences (SSoT with Kotlin Always-On).
+  Future<Map<String, dynamic>?> getLastVpnOptions() async {
+    try {
+      final raw = await bridge.invokeMethod<dynamic>('getLastVpnOptions');
+      if (raw is String && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      } else if (raw is Map) {
+        return Map<String, dynamic>.from(raw);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Saves VPN options back to SharedPreferences so Always-On and Flutter stay in sync.
+  Future<bool> saveVpnOptions(AndroidVpnConfig config) async {
+    try {
+      final payload = jsonEncode(config.toChannelMap(port: _activeMixedPort));
+      final ok = await bridge.invokeMethod<bool>(
+        'saveVpnOptions',
+        {'optionsJson': payload},
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Checks whether this app is currently exempt from Android battery optimizations.
+  Future<bool?> isIgnoringBatteryOptimizations() async {
+    try {
+      return await bridge.invokeMethod<bool>('isIgnoringBatteryOptimizations');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Deletes a temporary staged file created by native Android picker/scanner
+  /// via the `platform_io` MethodChannel.
+  Future<bool> deleteStagedFile(String path) async {
+    if (path.trim().isEmpty) return false;
+    try {
+      const platformIo = MethodChannel('sub.thewyj.uk.meridian/platform_io');
+      final ok = await platformIo.invokeMethod<bool>(
+        'deleteStagedFile',
+        {'path': path},
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> prepareVpn() async {
@@ -714,9 +1056,14 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
     final home = _activeHomeDir ?? '';
     final target = File('$home/config.yaml');
     final previousYaml = target.existsSync() ? await target.readAsString() : null;
-    final nextYaml = ensureAndroidRuntimeDns(await source.readAsString());
-    await target.parent.create(recursive: true);
-    await target.writeAsString(nextYaml, flush: true);
+    final previousSelectedMap = Map<String, String>.from(_lastAppliedSelectedMap);
+    final nextYaml = _enforceAndroidIsolatedSafety(
+      await source.readAsString(),
+      mixedPort: _activeMixedPort,
+      mode: _activeMode,
+      enableIpv6: _vpnConfig.ipv6,
+    );
+    await _atomicWriteFile(target, nextYaml);
 
     final setupJson = jsonEncode({
       'selected-map': selectedMap,
@@ -725,16 +1072,28 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       },
     });
     final err = await bridge.invokeMethod<String>('quickSetup', {
-      'initParams': jsonEncode({'home-dir': home, 'version': 0}),
+      'initParams': jsonEncode({'home-dir': home, 'version': _androidSdkInt}),
       'setupParams': setupJson,
     });
     if (err != null && err.isNotEmpty) {
       if (previousYaml != null) {
-        await target.writeAsString(previousYaml, flush: true);
+        await _atomicWriteFile(target, previousYaml);
         try {
           await bridge.invokeMethod<String>('quickSetup', {
-            'initParams': jsonEncode({'home-dir': home, 'version': 0}),
-            'setupParams': setupJson,
+            'initParams': jsonEncode({'home-dir': home, 'version': _androidSdkInt}),
+            'setupParams': jsonEncode({
+              'selected-map': previousSelectedMap,
+              'options': {
+                'test-url': 'https://www.gstatic.com/generate_204',
+              },
+            }),
+          });
+          await patchLiveConfig({
+            'mixed-port': _activeMixedPort,
+            'allow-lan': false,
+            'mode': _activeMode.apiValue,
+            if (_vpnConfig.ipv6) 'ipv6': true,
+            if (_vpnConfig.ipv6) 'dns': {'ipv6': true},
           });
         } catch (_) {}
       }
@@ -744,15 +1103,19 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       await patchLiveConfig({
         'mixed-port': _activeMixedPort,
         'allow-lan': false,
+        'mode': _activeMode.apiValue,
         if (_vpnConfig.ipv6) 'ipv6': true,
+        if (_vpnConfig.ipv6) 'dns': {'ipv6': true},
       });
     } catch (_) {}
+    _lastAppliedSelectedMap = Map<String, String>.from(selectedMap);
     _activeConfigPath = configYamlPath;
   }
 
   @override
   Future<void> setMode(MihomoMode mode) async {
     await _invoke('config.update', {'mode': mode.apiValue});
+    _activeMode = mode;
   }
 
   @override
@@ -802,8 +1165,14 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
     final home = _activeHomeDir ?? '';
     final target = File('$home/config.yaml');
     final raw = await source.readAsString();
+    final checked = _enforceAndroidExactSafety(
+      raw,
+      mode: _activeMode,
+      enableIpv6: _vpnConfig.ipv6,
+    );
     final prev = target.existsSync() ? await target.readAsString() : null;
-    await target.writeAsString(ensureAndroidRuntimeDns(raw), flush: true);
+    final prevSelected = Map<String, String>.from(_lastAppliedSelectedMap);
+    await _atomicWriteFile(target, checked.yaml);
     final setupJson = jsonEncode({
       'selected-map': selectedMap,
       'options': {
@@ -811,31 +1180,37 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       },
     });
     final err = await bridge.invokeMethod<String>('quickSetup', {
-      'initParams': jsonEncode({'home-dir': home, 'version': 0}),
+      'initParams': jsonEncode({'home-dir': home, 'version': _androidSdkInt}),
       'setupParams': setupJson,
     });
     if (err != null && err.isNotEmpty) {
       if (prev != null) {
-        await target.writeAsString(prev, flush: true);
-        await bridge.invokeMethod<String>('quickSetup', {
-          'initParams': jsonEncode({'home-dir': home, 'version': 0}),
-          'setupParams': setupJson,
-        });
+        await _atomicWriteFile(target, prev);
+        try {
+          await bridge.invokeMethod<String>('quickSetup', {
+            'initParams': jsonEncode({'home-dir': home, 'version': _androidSdkInt}),
+            'setupParams': jsonEncode({
+              'selected-map': prevSelected,
+              'options': {
+                'test-url': 'https://www.gstatic.com/generate_204',
+              },
+            }),
+          });
+          await patchLiveConfig({
+            'mixed-port': _activeMixedPort,
+            'mode': _activeMode.apiValue,
+          });
+        } catch (_) {}
       }
       throw MihomoCoreException('apply_failed', err);
     }
+    if (checked.mixedPort != null) {
+      _activeMixedPort = checked.mixedPort!;
+    }
     // Bind/rotate external-controller & secret via config.update (config.setup skips ReCreateServer).
-    final ctrlMatch = RegExp(
-      r'''^external-controller\s*:\s*["']?([^"'\r\n]*)["']?''',
-      multiLine: true,
-    ).firstMatch(raw);
-    final secretMatch = RegExp(
-      r'''^secret\s*:\s*["']?([^"'\r\n]*)["']?''',
-      multiLine: true,
-    ).firstMatch(raw);
-    if (ctrlMatch != null || secretMatch != null) {
-      final ctrlAddr = ctrlMatch?.group(1)!.trim() ?? '';
-      final ctrlSecret = secretMatch?.group(1)!.trim() ?? '';
+    if (checked.ctrlAddr != null || checked.ctrlSecret != null) {
+      final ctrlAddr = checked.ctrlAddr ?? '';
+      final ctrlSecret = checked.ctrlSecret ?? '';
       if (ctrlAddr.isNotEmpty) {
         await _invoke('config.update', {'external-controller': ''});
         await Future<void>.delayed(const Duration(milliseconds: 120));
@@ -845,6 +1220,7 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
         'secret': ctrlSecret,
       });
     }
+    _lastAppliedSelectedMap = Map<String, String>.from(selectedMap);
     _activeConfigPath = configYamlPath;
   }
 
@@ -885,7 +1261,12 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       if (message.isNotEmpty) {
         throw MihomoCoreException('select_failed', message);
       }
-      return raw['changed'] == true;
+      final changed = raw['changed'] == true;
+      if (changed) {
+        _lastAppliedSelectedMap = Map<String, String>.from(_lastAppliedSelectedMap)
+          ..[groupName] = proxyName;
+      }
+      return changed;
     }
     return true;
   }
@@ -897,16 +1278,22 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
     Duration timeout = const Duration(seconds: 5),
   }) async {
     try {
-      final raw = await _invoke('proxy.testDelay', {
-        'proxy-name': proxyName,
-        'test-url': testUrl,
-        'timeout': timeout.inMilliseconds,
-      });
+      final raw = await _invoke(
+        'proxy.testDelay',
+        {
+          'proxy-name': proxyName,
+          'test-url': testUrl,
+          'timeout': timeout.inMilliseconds,
+        },
+        timeout + const Duration(seconds: 3),
+      );
       if (raw == null) return -4;
       if (raw is Map) {
         return (raw['value'] as num?)?.toInt() ?? -2;
       }
       return -2;
+    } on TimeoutException {
+      return -1;
     } on MihomoCoreException catch (e) {
       if (e.code == 'timeout') return -1;
       return -2;
@@ -934,7 +1321,11 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
 
   @override
   Future<void> updateProvider(String name) async {
-    await _invoke('provider.update', {'name': name});
+    await _invoke(
+      'provider.update',
+      {'name': name},
+      const Duration(seconds: 30),
+    );
   }
 
   @override
@@ -1071,7 +1462,11 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
 
   @override
   Future<void> updateGeoData(String geoType) async {
-    await _invoke('geo.update', {'geoType': geoType});
+    await _invoke(
+      'geo.update',
+      {'type': geoType.trim().toUpperCase()},
+      const Duration(seconds: 60),
+    );
   }
 
   @override
@@ -1098,11 +1493,15 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
       return probeDirectHttpExit(timeout: timeout);
     }
     try {
-      final raw = await _invoke('probe.outboundIp', {
-        'proxy-name': proxyName,
-        'urls': kFlClashIpSourceUrls,
-        'timeout': timeout.inMilliseconds,
-      });
+      final raw = await _invoke(
+        'probe.outboundIp',
+        {
+          'proxy-name': proxyName,
+          'urls': kFlClashIpSourceUrls,
+          'timeout': timeout.inMilliseconds,
+        },
+        timeout + const Duration(seconds: 4),
+      );
       if (raw is! Map<String, dynamic>) {
         return const IpProbeOutcome(
           kind: IpProbeOutcomeKind.failed,
@@ -1156,5 +1555,17 @@ class AndroidMihomoBackend implements MihomoBackend, GeoUpdateEventSource {
         errorDetail: e.message,
       );
     }
+  }
+
+  /// Cancels the event subscription and closes all broadcast stream controllers.
+  Future<void> dispose() async {
+    await _eventSub?.cancel();
+    _eventSub = null;
+    if (!_logs.isClosed) await _logs.close();
+    if (!_status.isClosed) await _status.close();
+    if (!_dnsQueries.isClosed) await _dnsQueries.close();
+    if (!_geoUpdates.isClosed) await _geoUpdates.close();
+    if (!_vpnStateEvents.isClosed) await _vpnStateEvents.close();
+    if (!_devicePrefEvents.isClosed) await _devicePrefEvents.close();
   }
 }

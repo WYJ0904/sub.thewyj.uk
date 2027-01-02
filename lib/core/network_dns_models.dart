@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -101,7 +102,7 @@ bool _looksLikeHostOrIpPort(String s) {
   final colonCount = ':'.allMatches(s).length;
   if (colonCount > 1) {
     // Bare IPv6 address without port
-    return RegExp(r'^[0-9a-fA-F:]+$').hasMatch(s);
+    return InternetAddress.tryParse(s)?.type == InternetAddressType.IPv6;
   }
   if (colonCount == 1) {
     final parts = s.split(':');
@@ -137,7 +138,8 @@ bool isValidCidr(String raw) {
   if (prefix == null || prefix < 0) return false;
   final addr = parts[0].trim();
   if (addr.contains(':')) {
-    return prefix <= 128 && RegExp(r'^[0-9a-fA-F:]+$').hasMatch(addr);
+    return prefix <= 128 &&
+        InternetAddress.tryParse(addr)?.type == InternetAddressType.IPv6;
   }
   final octets = addr.split('.');
   if (octets.length != 4 || prefix > 32) return false;
@@ -148,22 +150,31 @@ bool isValidCidr(String raw) {
   return true;
 }
 
-bool isValidListenHostPort(String raw, {bool allowEmpty = true}) {
+bool isValidListenHostPort(
+  String raw, {
+  bool allowEmpty = true,
+  bool allowZeroPort = false,
+}) {
   final s = raw.trim();
   if (s.isEmpty) return allowEmpty;
+  final minPort = allowZeroPort ? 0 : 1;
   if (s.startsWith('[')) {
     final end = s.indexOf(']');
     if (end <= 1) return false;
+    final host = s.substring(1, end);
+    if (InternetAddress.tryParse(host)?.type != InternetAddressType.IPv6) {
+      return false;
+    }
     final rest = s.substring(end + 1);
     if (!rest.startsWith(':')) return false;
     final port = int.tryParse(rest.substring(1));
-    return port != null && port >= 1 && port <= 65535;
+    return port != null && port >= minPort && port <= 65535;
   }
   final idx = s.lastIndexOf(':');
   if (idx < 0) return false;
   final host = s.substring(0, idx).trim();
   final port = int.tryParse(s.substring(idx + 1).trim());
-  if (port == null || port < 1 || port > 65535) return false;
+  if (port == null || port < minPort || port > 65535) return false;
   if (host.isEmpty || host == '*') return true;
   if (RegExp(r'^[a-zA-Z0-9._-]+$').hasMatch(host)) return true;
   return false;
@@ -211,7 +222,7 @@ bool isValidBindAddress(String raw) {
   final s = raw.trim();
   if (s.isEmpty || s == '*') return true;
   if (s.contains(':')) {
-    return RegExp(r'^[0-9a-fA-F:]+$').hasMatch(s);
+    return InternetAddress.tryParse(s)?.type == InternetAddressType.IPv6;
   }
   final octets = s.split('.');
   if (octets.length == 4) {
@@ -465,7 +476,8 @@ class DnsConfigModel {
 
   List<FieldValidationIssue> validate() {
     final issues = <FieldValidationIssue>[];
-    if (listen.trim().isNotEmpty && !isValidListenHostPort(listen)) {
+    if (listen.trim().isNotEmpty &&
+        !isValidListenHostPort(listen, allowZeroPort: true)) {
       issues.add(
         FieldValidationIssue(
           section: 'DNS',
@@ -762,7 +774,7 @@ class AdvancedNetworkConfigModel {
     this.globalClientFingerprint = '',
     this.etagSupport = true,
     this.storeSelected = true,
-    this.tunDevice = 'TheWYJ-TUN',
+    this.tunDevice = 'Meridian-TUN',
     this.tunStack = 'mixed',
     this.tunAutoRoute = true,
     this.tunStrictRoute = true,
@@ -1394,7 +1406,14 @@ class FullNetworkDnsConfig {
 
   /// Builds a hot-reload patch map suitable for `config.update` when all
   /// changes are hot-reloadable.
-  Map<String, dynamic> buildHotReloadPatch(FullNetworkDnsConfig next) {
+  ///
+  /// When [tunCurrentlyEnabled] is provided, it is included as `tun.enable` so
+  /// Go's non-pointer `tunSchema.Enable` does not accidentally disable an
+  /// active TUN adapter (T1-P1-05).
+  Map<String, dynamic> buildHotReloadPatch(
+    FullNetworkDnsConfig next, {
+    bool? tunCurrentlyEnabled,
+  }) {
     final patch = <String, dynamic>{};
     if (network.mixedPort != next.network.mixedPort) {
       patch['mixed-port'] = next.network.mixedPort;
@@ -1430,6 +1449,7 @@ class FullNetworkDnsConfig {
         network.tunStack != next.network.tunStack ||
         network.tunAutoRoute != next.network.tunAutoRoute) {
       patch['tun'] = {
+        'enable': ?tunCurrentlyEnabled,
         'device': next.network.tunDevice,
         'stack': next.network.tunStack,
         'auto-route': next.network.tunAutoRoute,
@@ -1552,7 +1572,7 @@ FullNetworkDnsConfig parseFullNetworkDnsConfig(
   bool preserveExposeConfirmation = false,
 }) {
   if (rawYaml.trim().isEmpty) return const FullNetworkDnsConfig();
-  final node = loadYamlNode(rawYaml);
+  final node = safeLoadYamlNode(rawYaml);
   if (node is! YamlMap) return const FullNetworkDnsConfig();
   final map = normalizeYamlValue(node) as Map<String, dynamic>;
 
@@ -1694,7 +1714,7 @@ FullNetworkDnsConfig parseFullNetworkDnsConfig(
         map['global-client-fingerprint']?.toString() ?? '',
     etagSupport: _asBool(map['etag-support'], true),
     storeSelected: _asBool(profileMap['store-selected'], true),
-    tunDevice: tunMap['device']?.toString() ?? 'TheWYJ-TUN',
+    tunDevice: tunMap['device']?.toString() ?? 'Meridian-TUN',
     tunStack: tunMap['stack']?.toString() ?? 'mixed',
     tunAutoRoute: _asBool(tunMap['auto-route'], true),
     tunStrictRoute: _asBool(tunMap['strict-route'], true),
@@ -1754,11 +1774,11 @@ String applyFullNetworkDnsConfigToYaml(
   FullNetworkDnsConfig config,
 ) {
   final source = baseYaml.trim().isEmpty ? 'mode: rule\n' : baseYaml;
-  final editor = YamlEditor(source);
-  final existingRoot = loadYamlNode(source);
+  final existingRoot = safeLoadYamlNode(source);
   final existingMap = existingRoot is YamlMap
       ? normalizeYamlValue(existingRoot) as Map<String, dynamic>
       : <String, dynamic>{};
+  final editor = YamlEditor(source);
 
   void setTop(String key, dynamic value) {
     if (value == null) {

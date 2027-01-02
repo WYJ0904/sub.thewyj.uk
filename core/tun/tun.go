@@ -30,10 +30,12 @@ type startOptions struct {
 // before taking ownership of dupFd.
 func Start(fd int, stack, address, dns, rawOptions string) *sing_tun.Listener {
 	var settings startOptions
-	if err := json.Unmarshal([]byte(rawOptions), &settings); err != nil {
-		log.Errorln("TUN: %v", err)
-		_ = syscall.Close(fd)
-		return nil
+	if strings.TrimSpace(rawOptions) != "" {
+		if err := json.Unmarshal([]byte(rawOptions), &settings); err != nil {
+			log.Errorln("TUN: %v", err)
+			_ = syscall.Close(fd)
+			return nil
+		}
 	}
 	var prefix4 []netip.Prefix
 	var prefix6 []netip.Prefix

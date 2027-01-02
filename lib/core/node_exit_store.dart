@@ -272,6 +272,7 @@ class PersistedNodeExitRecord {
     required this.exitIp,
     required this.countryCode,
     required this.verifiedAt,
+    this.sourceKey = '',
   });
 
   final String nodeId;
@@ -280,6 +281,9 @@ class PersistedNodeExitRecord {
 
   /// Always normalized to UTC.
   final DateTime verifiedAt;
+
+  /// Optional opaque source scope key used for orphan record pruning.
+  final String sourceKey;
 
   BackendVerifiedNodeExit toPublicSummary() => BackendVerifiedNodeExit(
     nodeId: nodeId,
@@ -292,6 +296,7 @@ class PersistedNodeExitRecord {
     'exitIp': exitIp,
     'countryCode': countryCode,
     'verifiedAt': verifiedAt.toUtc().toIso8601String(),
+    if (sourceKey.isNotEmpty) 'sourceKey': sourceKey,
   };
 
   static PersistedNodeExitRecord? fromJson(Map<String, dynamic> json) {
@@ -302,6 +307,7 @@ class PersistedNodeExitRecord {
     );
     final rawDt = (json['verifiedAt'] as String?)?.trim() ?? '';
     final dt = DateTime.tryParse(rawDt)?.toUtc();
+    final sourceKey = (json['sourceKey'] as String?)?.trim() ?? '';
     if (nodeId.isEmpty ||
         !isPublicIpAddress(exitIp) ||
         cc.isEmpty ||
@@ -313,6 +319,7 @@ class PersistedNodeExitRecord {
       exitIp: exitIp,
       countryCode: cc,
       verifiedAt: dt,
+      sourceKey: sourceKey,
     );
   }
 
@@ -335,6 +342,16 @@ class FileNodeExitPersistence implements NodeExitPersistence {
   FileNodeExitPersistence({this.fileOverride});
 
   static const int schemaVersion = 1;
+  static String? _androidNoBackupDirOverride;
+
+  /// Configures the exact Android `noBackupFilesDir` reported by native
+  /// `getAppDirs()` before the first read/write.
+  static void configureAndroidNoBackupDir(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isNotEmpty) {
+      _androidNoBackupDirOverride = trimmed;
+    }
+  }
 
   final File? fileOverride;
   int _tmpSeq = 0;
@@ -346,12 +363,16 @@ class FileNodeExitPersistence implements NodeExitPersistence {
       if (appData != null && appData.isNotEmpty) {
         return File('$appData\\Meridian\\node_exit_records.json');
       }
-      return File(r'C:\dev\meridian-data\node_exit_records.json');
+      if (kDebugMode) {
+        return File(r'C:\dev\meridian-data\node_exit_records.json');
+      }
+      return File('${Directory.systemTemp.path}\\Meridian\\node_exit_records.json');
     }
     if (Platform.isAndroid) {
-      final base = Directory.systemTemp.parent;
       final sep = Platform.pathSeparator;
-      return File('${base.path}${sep}no_backup${sep}node_exit_records.json');
+      final dir = _androidNoBackupDirOverride ??
+          '${Directory.systemTemp.parent.path}${sep}no_backup';
+      return File('$dir${sep}node_exit_records.json');
     }
     final home = Platform.environment['HOME'] ??
         Platform.environment['USERPROFILE'] ??
@@ -451,10 +472,15 @@ class MemoryNodeExitPersistence implements NodeExitPersistence {
 /// Thread-safe (event-loop serialized), local-only store for node-level
 /// verified exit records with O(1) synchronous in-memory queries.
 class NodeExitStore extends ChangeNotifier {
-  NodeExitStore({NodeExitPersistence? persistence})
-      : _persistence = persistence ?? FileNodeExitPersistence();
+  NodeExitStore({
+    NodeExitPersistence? persistence,
+    this.maxRecords = defaultMaxRecords,
+  }) : _persistence = persistence ?? FileNodeExitPersistence();
+
+  static const int defaultMaxRecords = 2000;
 
   final NodeExitPersistence _persistence;
+  final int maxRecords;
   final Map<String, PersistedNodeExitRecord> _records = {};
   Future<void> _queue = Future<void>.value();
   Future<void>? _loadFuture;
@@ -463,6 +489,18 @@ class NodeExitStore extends ChangeNotifier {
 
   bool get isLoaded => _loaded;
   int get recordCount => _records.length;
+
+  void _evictOverflow(Map<String, PersistedNodeExitRecord> target) {
+    if (maxRecords <= 0 || target.length <= maxRecords) return;
+    final entries = target.entries.toList()
+      ..sort(
+        (a, b) => a.value.verifiedAt.toUtc().compareTo(b.value.verifiedAt.toUtc()),
+      );
+    final toDrop = entries.length - maxRecords;
+    for (var i = 0; i < toDrop; i++) {
+      target.remove(entries[i].key);
+    }
+  }
 
   /// Loads persisted records from local storage once (subsequent calls reuse
   /// the in-flight or completed load). Never throws on corrupt files.
@@ -505,9 +543,11 @@ class NodeExitStore extends ChangeNotifier {
     required String exitIp,
     required String countryCode,
     required DateTime verifiedAt,
+    String sourceKey = '',
   }) {
     final cleanId = nodeId.trim();
     final cleanIp = exitIp.trim();
+    final cleanSourceKey = sourceKey.trim();
     final cc = NodeExitIdentity.normalizeCountryCode(countryCode);
     final utc = verifiedAt.toUtc();
     if (cleanId.isEmpty || !isPublicIpAddress(cleanIp) || cc.isEmpty) {
@@ -526,9 +566,13 @@ class NodeExitStore extends ChangeNotifier {
         exitIp: cleanIp,
         countryCode: cc,
         verifiedAt: utc,
+        sourceKey: cleanSourceKey.isNotEmpty
+            ? cleanSourceKey
+            : (existing?.sourceKey ?? ''),
       );
       final candidate = Map<String, PersistedNodeExitRecord>.from(_records)
         ..[cleanId] = nextRec;
+      _evictOverflow(candidate);
       try {
         await _persistence.save(candidate);
       } catch (_) {
@@ -536,9 +580,42 @@ class NodeExitStore extends ChangeNotifier {
         return false;
       }
       if (_disposed) return false;
-      _records[cleanId] = nextRec;
+      _records
+        ..clear()
+        ..addAll(candidate);
       _safeNotify();
       return true;
+    });
+  }
+
+  /// Removes persisted records whose recorded `sourceKey` is non-empty and
+  /// absent from [activeSourceKeys]. Returns the number of pruned entries.
+  Future<int> pruneOrphanSourceKeys(Set<String> activeSourceKeys) {
+    return _enqueue<int>(() async {
+      if (_disposed) return 0;
+      final candidate = Map<String, PersistedNodeExitRecord>.from(_records);
+      final removeKeys = <String>[];
+      for (final entry in candidate.entries) {
+        final sk = entry.value.sourceKey;
+        if (sk.isNotEmpty && !activeSourceKeys.contains(sk)) {
+          removeKeys.add(entry.key);
+        }
+      }
+      if (removeKeys.isEmpty) return 0;
+      for (final k in removeKeys) {
+        candidate.remove(k);
+      }
+      try {
+        await _persistence.save(candidate);
+      } catch (_) {
+        return 0;
+      }
+      if (_disposed) return 0;
+      for (final k in removeKeys) {
+        _records.remove(k);
+      }
+      _safeNotify();
+      return removeKeys.length;
     });
   }
 

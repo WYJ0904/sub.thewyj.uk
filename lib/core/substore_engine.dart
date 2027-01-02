@@ -6,6 +6,7 @@ import 'package:yaml/yaml.dart';
 
 import '../emoji/emoji_asset_store.dart';
 import '../emoji/region_registry.dart';
+import 'log_redactor.dart';
 import 'script_sandbox.dart';
 import 'share_link_codec.dart';
 import 'yaml_config_engine.dart';
@@ -452,7 +453,7 @@ class SubStoreEngine {
     // Try YAML first if it looks like YAML
     if (trimmed.contains('proxies:') || trimmed.contains('- name:')) {
       try {
-        final node = loadYamlNode(trimmed);
+        final node = safeLoadYamlNode(trimmed);
         if (node is YamlMap && node['proxies'] is YamlList) {
           final list = normalizeYamlValue(node['proxies']) as List;
           return (
@@ -616,6 +617,18 @@ class SubStoreEngine {
     );
   }
 
+  static const int maxRegexPatternLength = 256;
+
+  static RegExp _compileSafeRegex(
+    String pattern, {
+    bool caseSensitive = false,
+  }) {
+    if (pattern.length > maxRegexPatternLength) {
+      throw FormatException('正则表达式长度超过安全上限 ($maxRegexPatternLength 字符)');
+    }
+    return RegExp(pattern, caseSensitive: caseSensitive);
+  }
+
   static ({List<Map<String, dynamic>> proxies, String note, String error})
       _applyOperator(
     SubStoreOperatorConfig op,
@@ -654,7 +667,7 @@ class SubStoreEngine {
       case SubStoreOperatorType.filterRegex:
         final pat = (p['pattern'] ?? '').toString();
         if (pat.isEmpty) return (proxies: input, note: '正则为空', error: '');
-        final re = RegExp(pat, caseSensitive: p['caseSensitive'] == true);
+        final re = _compileSafeRegex(pat, caseSensitive: p['caseSensitive'] == true);
         final exclude = p['exclude'] == true;
         final out = input.where((node) {
           final hit = re.hasMatch((node['name'] ?? '').toString());
@@ -698,7 +711,7 @@ class SubStoreEngine {
       case SubStoreOperatorType.filterUseless:
         final customPat = (p['pattern'] ?? '').toString().trim();
         final re = customPat.isNotEmpty
-            ? RegExp(customPat, caseSensitive: false)
+            ? _compileSafeRegex(customPat, caseSensitive: false)
             : defaultUselessPattern;
         final out = input
             .where((node) => !re.hasMatch((node['name'] ?? '').toString()))
@@ -754,7 +767,7 @@ class SubStoreEngine {
         final pat = (p['pattern'] ?? '').toString();
         final rep = (p['replacement'] ?? '').toString();
         if (pat.isEmpty) return (proxies: input, note: '正则为空', error: '');
-        final re = RegExp(pat, caseSensitive: p['caseSensitive'] == true);
+        final re = _compileSafeRegex(pat, caseSensitive: p['caseSensitive'] == true);
         final out = [
           for (final n in input)
             {
@@ -767,7 +780,7 @@ class SubStoreEngine {
       case SubStoreOperatorType.renameDelete:
         final pat = (p['pattern'] ?? '').toString();
         if (pat.isEmpty) return (proxies: input, note: '正则为空', error: '');
-        final re = RegExp(pat, caseSensitive: p['caseSensitive'] == true);
+        final re = _compileSafeRegex(pat, caseSensitive: p['caseSensitive'] == true);
         final out = [
           for (final n in input)
             {
@@ -873,7 +886,7 @@ class SubStoreEngine {
                 .split('\n')
                 .map((e) => e.trim())
                 .where((e) => e.isNotEmpty)
-                .map((e) => RegExp(e, caseSensitive: false))
+                .map((e) => _compileSafeRegex(e, caseSensitive: false))
                 .toList();
             int rankOf(Map<String, dynamic> n) {
               final name = (n['name'] ?? '').toString();
@@ -994,6 +1007,13 @@ class SubStoreEngine {
 class RemoteSubStoreClient {
   const RemoteSubStoreClient._();
 
+  static const int maxResponseBytes = 20 * 1024 * 1024; // 20 MiB
+
+  static bool _isLoopbackHost(String host) {
+    final h = host.trim().toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    return h == '127.0.0.1' || h == 'localhost' || h == '::1';
+  }
+
   static Future<String> fetchEndpointText({
     required RemoteSubStoreSettings settings,
     required String relativePath,
@@ -1001,31 +1021,84 @@ class RemoteSubStoreClient {
     if (!settings.enabled) {
       throw StateError('远端 Sub-Store 接口未启用');
     }
+    final cleanRel = relativePath.trim();
+    if (cleanRel.contains('://') ||
+        RegExp(r'[\r\n\u0000]').hasMatch(cleanRel) ||
+        cleanRel.split('/').any((seg) => seg == '..')) {
+      throw const FormatException('远端 Sub-Store 相对路径无效');
+    }
     final base = settings.baseUrl.trim().replaceAll(RegExp(r'/$'), '');
-    final uri = Uri.tryParse('$base/${relativePath.replaceAll(RegExp(r'^/'), '')}');
-    if (uri == null || !uri.hasScheme) {
+    if (RegExp(r'[\r\n\u0000]').hasMatch(base)) {
+      throw const FormatException('远端 Sub-Store URL 包含非法控制字符');
+    }
+    final uri = Uri.tryParse('$base/${cleanRel.replaceAll(RegExp(r'^/'), '')}');
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
       throw const FormatException('远端 Sub-Store URL 格式无效');
     }
-    final client = HttpClient()
-      ..connectionTimeout = Duration(seconds: settings.timeoutSeconds);
+    if (uri.userInfo.isNotEmpty) {
+      throw const FormatException('远端 Sub-Store URL 不允许包含内嵌凭据');
+    }
+    final isHttps = uri.isScheme('https');
+    final isLocalHttp = uri.isScheme('http') && _isLoopbackHost(uri.host);
+    if (!isHttps && !isLocalHttp) {
+      throw const FormatException('远端 Sub-Store 必须使用 HTTPS（仅本地回环地址允许 HTTP）');
+    }
+
+    final timeout = Duration(seconds: settings.timeoutSeconds);
+    final deadline = DateTime.now().add(timeout);
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      return left.isNegative ? Duration.zero : left;
+    }
+
+    final client = HttpClient()..connectionTimeout = timeout;
+    final token = settings.apiToken.trim();
+    final extraSecrets = <String>[
+      if (token.isNotEmpty) token,
+      if (base.isNotEmpty) base,
+    ];
     try {
-      final req = await client
-          .getUrl(uri)
-          .timeout(Duration(seconds: settings.timeoutSeconds));
-      if (settings.apiToken.trim().isNotEmpty) {
-        req.headers.set('Authorization', 'Bearer ${settings.apiToken.trim()}');
+      final req = await client.getUrl(uri).timeout(remaining());
+      req.followRedirects = false;
+      if (token.isNotEmpty) {
+        req.headers.set('Authorization', 'Bearer $token');
       }
-      final resp = await req
-          .close()
-          .timeout(Duration(seconds: settings.timeoutSeconds));
+      final resp = await req.close().timeout(remaining());
+      if (resp.statusCode >= 300 && resp.statusCode < 400) {
+        await resp.drain<void>();
+        throw HttpException('已拦截远端 Sub-Store 重定向响应 (HTTP ${resp.statusCode})');
+      }
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        await resp.drain<void>();
         throw HttpException('HTTP ${resp.statusCode}');
       }
-      final bytes = await resp.fold<List<int>>(
-        <int>[],
-        (acc, chunk) => acc..addAll(chunk),
-      );
+      if (resp.contentLength > maxResponseBytes) {
+        await resp.drain<void>();
+        throw const FormatException('远端 Sub-Store 响应超过大小上限 (20 MB)');
+      }
+      final bytes = <int>[];
+      await for (final chunk in resp.timeout(remaining())) {
+        bytes.addAll(chunk);
+        if (bytes.length > maxResponseBytes) {
+          throw const FormatException('远端 Sub-Store 响应超过大小上限 (20 MB)');
+        }
+        if (remaining() == Duration.zero) {
+          throw const FormatException('远端 Sub-Store 响应读取超时');
+        }
+      }
       return utf8.decode(bytes);
+    } on FormatException catch (e) {
+      throw FormatException(
+        LogRedactor.sanitizeError(e.message, extraSecrets: extraSecrets),
+      );
+    } on HttpException catch (e) {
+      throw HttpException(
+        LogRedactor.sanitizeError(e.message, extraSecrets: extraSecrets),
+      );
+    } catch (e) {
+      throw HttpException(
+        LogRedactor.sanitizeError(e, extraSecrets: extraSecrets),
+      );
     } finally {
       client.close(force: true);
     }

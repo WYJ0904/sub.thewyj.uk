@@ -359,33 +359,49 @@ class _VisualProfileEditorState extends State<VisualProfileEditor> {
       children: [
         Row(
           children: [
-            for (final tab in [false, true])
-              InkWell(
-                key: ValueKey('visual-tab-$tab'),
-                onTap: () => setState(() => groups = tab),
-                child: AnimatedContainer(
-                  duration: MeridianMotion.duration(context),
-                  curve: MeridianMotion.curve,
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
-                  height: 46,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        width: 2,
-                        color: groups == tab ? c.accent : Colors.transparent,
+            Expanded(
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 2,
+                children: [
+                  for (final tab in [false, true])
+                    Semantics(
+                      button: true,
+                      selected: groups == tab,
+                      child: InkWell(
+                        key: ValueKey('visual-tab-$tab'),
+                        onTap: () => setState(() => groups = tab),
+                        child: AnimatedContainer(
+                          duration: MeridianMotion.duration(context),
+                          curve: MeridianMotion.curve,
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 6,
+                          ),
+                          constraints: const BoxConstraints(minHeight: 46),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                width: 2,
+                                color: groups == tab
+                                    ? c.accent
+                                    : Colors.transparent,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            heading(tab),
+                            style: title.copyWith(
+                              color: groups == tab ? c.ink : c.inkMuted,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  child: Text(
-                    heading(tab),
-                    style: title.copyWith(
-                      color: groups == tab ? c.ink : c.inkMuted,
-                    ),
-                  ),
-                ),
+                ],
               ),
-            const Spacer(),
+            ),
             add(groups),
           ],
         ),

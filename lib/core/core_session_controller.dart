@@ -17,7 +17,9 @@ import 'mihomo_models.dart';
 import 'network_dns_models.dart';
 import 'node_exit_store.dart';
 import 'node_preferences.dart';
+import 'profile_manager.dart';
 import 'runtime_session_store.dart';
+import '../task13/bridge.dart' as task13_bridge;
 import 'subscription_models.dart';
 import 'traffic_telemetry.dart';
 import 'windows_desktop_bridge.dart';
@@ -76,6 +78,11 @@ class CoreSessionController extends ChangeNotifier {
         _sessionStore = sessionStore ?? FileRuntimeSessionStore(),
         nodeExitStore = nodeExitStore ?? NodeExitStore(),
         _ownsNodeExitStore = nodeExitStore == null,
+        _ownsSystemProxy = systemProxyManager == null,
+        _ownsTunManager = tunManager == null,
+        _ownsDesktopBridge = desktopBridge == null,
+        _ownsTelemetry = telemetryController == null,
+        _ownsLogStore = logStore == null,
         _clock = clock ?? DateTime.now,
         _nodePrefs = initialNodePrefs,
         systemProxy = systemProxyManager ?? WindowsSystemProxyManager(),
@@ -102,12 +109,16 @@ class CoreSessionController extends ChangeNotifier {
     final tm = this.tunManager;
     systemProxy.addListener(_onNetworkSubStateChanged);
     tm.addListener(_onNetworkSubStateChanged);
-    tm.onNetworkChanged = () {
-      _appendLocalLog('warning', '检测到宿主机默认网络切换，正在重置连接并复核出口');
+    tm.onNetworkChanged = _scheduleNetworkChangeRecovery;
+    tm.onExternalTunLost = () {
+      _appendLocalLog('warning', '检测到 TUN 虚拟网卡被外部移除，正在同步内核 TUN 状态');
       if (backend.isRunning) {
-        unawaited(backend.resetConnections());
-        unawaited(verifyExit());
+        unawaited(
+          backend.updateTunConfig(const {'enable': false}).catchError((Object _) {}),
+        );
       }
+      _pushTraySnapshot();
+      _safeNotify();
     };
     final ab = androidBackend;
     if (ab != null) {
@@ -115,6 +126,8 @@ class CoreSessionController extends ChangeNotifier {
         final type = event['type'] as String? ?? '';
         if (type == 'vpn_state') {
           _safeNotify();
+        } else if (type == 'device_pref_changed') {
+          unawaited(refreshDevicePreferencesState());
         } else if (type == 'external_action') {
           final action = event['action'] as String? ?? '';
           if (action == 'sub.thewyj.uk.meridian.ACTION_START') {
@@ -136,6 +149,11 @@ class CoreSessionController extends ChangeNotifier {
   final RuntimeSessionStore _sessionStore;
   final NodeExitStore nodeExitStore;
   final bool _ownsNodeExitStore;
+  final bool _ownsSystemProxy;
+  final bool _ownsTunManager;
+  final bool _ownsDesktopBridge;
+  final bool _ownsTelemetry;
+  final bool _ownsLogStore;
   final DateTime Function() _clock;
 
   String _activeSourceKey = '';
@@ -154,6 +172,29 @@ class CoreSessionController extends ChangeNotifier {
   String _lastApplyErrorCode = '';
   DateTime? _lastApplyUpdatedAt;
   final Map<String, BackendProfileApplyResult> _profileApplyResults = {};
+
+  /// Removes cached apply result for a deleted profile.
+  void removeProfileApplyResult(String profileId) {
+    if (_profileApplyResults.remove(profileId) != null) {
+      if (_lastApplyAttemptProfileId == profileId) {
+        _lastApplyAttemptProfileId = null;
+      }
+      _safeNotify();
+    }
+  }
+
+  /// Drops cached apply results for any profile ID absent from [activeProfileIds].
+  void pruneProfileApplyResults(Set<String> activeProfileIds) {
+    final before = _profileApplyResults.length;
+    _profileApplyResults.removeWhere((id, _) => !activeProfileIds.contains(id));
+    if (_lastApplyAttemptProfileId != null &&
+        !activeProfileIds.contains(_lastApplyAttemptProfileId)) {
+      _lastApplyAttemptProfileId = null;
+    }
+    if (_profileApplyResults.length != before) {
+      _safeNotify();
+    }
+  }
 
   BackendProfileApplyResult? profileApplyResultFor(String profileId) =>
       _profileApplyResults[profileId];
@@ -202,6 +243,7 @@ class CoreSessionController extends ChangeNotifier {
   int _lastRouteVersion = 0;
 
   void _onNodeExitStoreChanged() {
+    _proxyRev++;
     _safeNotify();
   }
 
@@ -510,6 +552,24 @@ class CoreSessionController extends ChangeNotifier {
     required String yamlPath,
     String? sourceKey,
     Map<String, String>? nodeIdByName,
+    bool force = false,
+  }) =>
+      _runLifecycle(
+        () => _applyActiveProfileConfigUnserialized(
+          profileId: profileId,
+          yamlPath: yamlPath,
+          sourceKey: sourceKey,
+          nodeIdByName: nodeIdByName,
+          force: force,
+        ),
+      );
+
+  Future<bool> _applyActiveProfileConfigUnserialized({
+    required String profileId,
+    required String yamlPath,
+    String? sourceKey,
+    Map<String, String>? nodeIdByName,
+    bool force = false,
   }) async {
     _defaultConfigYamlPath = yamlPath;
     if (!backend.isRunning) {
@@ -524,7 +584,8 @@ class CoreSessionController extends ChangeNotifier {
     }
 
     final candidateSha = await _computeNormalizedYamlSha256(yamlPath);
-    if (_appliedProfileId == profileId &&
+    if (!force &&
+        _appliedProfileId == profileId &&
         _appliedConfigSha256.isNotEmpty &&
         candidateSha.isNotEmpty &&
         candidateSha == _appliedConfigSha256) {
@@ -594,6 +655,8 @@ class CoreSessionController extends ChangeNotifier {
       _updatingProviderIds.clear();
       _providerHealthResults.clear();
       _providerHealthTaskGen.updateAll((_, v) => v + 1);
+      _proxyRev++;
+      _providerRev++;
       // Preserve current selected group & node when still present after reload.
       _selectedGroupName = prevSelectedGroup;
       _selectedNodeName = prevSelectedNode;
@@ -690,24 +753,106 @@ class CoreSessionController extends ChangeNotifier {
   }
   Timer? _pollTimer;
   Timer? _dnsNotifyTimer;
+  Timer? _networkChangeDebounceTimer;
+  Timer? _powerResumeDebounceTimer;
+  int _networkChangeGen = 0;
+  int _powerResumeGen = 0;
+  int _modeSeq = 0;
   bool _dnsNotifyPending = false;
   DateTime? _lastBatchNotifyAt;
   bool _disposed = false;
   bool _telemetryInFlight = false;
+  Future<void> _lifecycleQueue = Future<void>.value();
   Future<({bool success, String message})>? _toggleTunInFlight;
   Future<({bool success, String message})>? _toggleSysProxyInFlight;
   bool _closeToTray = false;
   bool get closeToTray => _closeToTray;
 
-  // Revision-based memoization for `backendState` so repeated getter reads
-  // never reconstruct the entire immutable snapshot tree when unchanged.
+  Future<T> _runLifecycle<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _lifecycleQueue = _lifecycleQueue.catchError((_) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
+  void _scheduleNetworkChangeRecovery() {
+    if (_disposed) return;
+    final gen = ++_networkChangeGen;
+    _networkChangeDebounceTimer?.cancel();
+    _networkChangeDebounceTimer = Timer(const Duration(milliseconds: 600), () {
+      if (_disposed || gen != _networkChangeGen) return;
+      unawaited(() async {
+        _appendLocalLog('warning', '检测到宿主机默认网络切换，正在重置连接并复核出口');
+        if (backend.isRunning) {
+          try {
+            await backend.resetConnections();
+          } catch (_) {}
+          if (_disposed || gen != _networkChangeGen) return;
+          await verifyExit();
+        }
+      }());
+    });
+  }
+
+  void _schedulePowerResumeRecovery() {
+    if (_disposed) return;
+    final gen = ++_powerResumeGen;
+    _powerResumeDebounceTimer?.cancel();
+    _powerResumeDebounceTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (_disposed || gen != _powerResumeGen) return;
+      unawaited(() async {
+        _appendLocalLog('info', '检测到系统从休眠恢复，正在重置连接、清理 DNS 缓存并刷新网络状态');
+        telemetry.resetSampleClock();
+        if (backend.isRunning) {
+          try {
+            await backend.resetConnections();
+          } catch (_) {}
+          try {
+            await backend.clearDnsCache();
+          } catch (_) {}
+        }
+        if (Platform.isWindows) {
+          final port =
+              backend.isRunning ? backend.activeMixedPort : isolatedConfig.mixedPort;
+          await tunManager.refreshEnvironment(force: true);
+          await systemProxy.refreshStatus(
+            targetPort: port,
+            ownCorePid: backend.corePid,
+            force: true,
+          );
+          _pushTraySnapshot();
+        }
+        if (_disposed || gen != _powerResumeGen) return;
+        if (backend.isRunning) {
+          await verifyExit();
+        }
+      }());
+    });
+  }
+
+  // Independent revision counters so 1Hz telemetry / delay ticks do NOT rebuild
+  // 5,000-30,000 `BackendRuleSummary` objects or untouched proxy group lists.
   int _stateRevision = 0;
+  int _proxyRev = 0;
+  int _ruleRev = 0;
+  int _providerRev = 0;
   int _cachedBackendStateRevision = -1;
   bool _cachedBackendRunning = false;
   int? _cachedBackendPid;
   int _cachedBackendMixedPort = -1;
-  int _cachedTelemetryVersion = -1;
   BackendStateSnapshot? _cachedBackendState;
+  int _cachedGroupsProxyRev = -1;
+  List<BackendProxyGroupSummary>? _cachedGroupSummaries;
+  int _cachedRulesRev = -1;
+  bool _cachedRulesRunning = false;
+  BackendRuleStatsState? _cachedRuleStatsState;
+  int _cachedProvidersRev = -1;
+  BackendProvidersState? _cachedProvidersState;
 
   /// Android-specific convenience getters strictly grounded in OS state.
   AndroidMihomoBackend? get androidBackend =>
@@ -785,12 +930,34 @@ class CoreSessionController extends ChangeNotifier {
           await tunManager.disable(applyToCore: _applyTunPatch);
         }
       };
+      desktopBridge.onPowerSuspend = () async {
+        _powerResumeDebounceTimer?.cancel();
+        _powerResumeGen++;
+        tunManager.setBackground(true);
+        _appendLocalLog('info', '检测到系统进入休眠，已暂停高频网络轮询');
+      };
+      desktopBridge.onPowerResume = () async {
+        tunManager.setBackground(false);
+        _schedulePowerResumeRecovery();
+      };
+      desktopBridge.onSessionLock = () async {
+        stateMachine.dispatch(const AppVisibilityChangedEvent(false));
+        tunManager.setBackground(true);
+      };
+      desktopBridge.onSessionUnlock = () async {
+        stateMachine.dispatch(const AppVisibilityChangedEvent(true));
+        tunManager.setBackground(false);
+      };
       await desktopBridge.initialize();
       _pushTraySnapshot();
 
       // Handle post-UAC elevation restart cleanly (one-shot, no loop).
-      final isAdminRestartForTun = launchArgs.contains('--admin-restart-for-tun');
-      final tokenArg = launchArgs
+      final effectiveLaunchArgs = launchArgs.isNotEmpty
+          ? launchArgs
+          : await desktopBridge.getLaunchArgs();
+      final isAdminRestartForTun =
+          effectiveLaunchArgs.contains('--admin-restart-for-tun');
+      final tokenArg = effectiveLaunchArgs
           .where((a) => a.startsWith('--tun-intent-token='))
           .firstOrNull;
       final expectedToken = tokenArg?.substring('--tun-intent-token='.length);
@@ -801,7 +968,47 @@ class CoreSessionController extends ChangeNotifier {
         await tunManager.intentStore.clear();
       }
     } else if (androidBackend != null) {
-      await androidBackend!.refreshVpnState();
+      final ab = androidBackend!;
+      ab.attachEventChannel();
+      try {
+        final dirs = await ab.getAppDirs();
+        final noBackupDir = dirs?['noBackupDir'];
+        if (noBackupDir != null && noBackupDir.isNotEmpty) {
+          FileRuntimeSessionStore.configureAndroidNoBackupDir(noBackupDir);
+          FileNodeExitPersistence.configureAndroidNoBackupDir(noBackupDir);
+          ProfileManager.configureAndroidNoBackupDir(noBackupDir);
+          task13_bridge.configureAndroidNoBackupDir(noBackupDir);
+        }
+      } catch (_) {}
+      try {
+        final opts = await ab.getLastVpnOptions();
+        if (opts != null && opts.isNotEmpty) {
+          final modeStr = (opts['accessControlMode'] as String?) ?? 'all';
+          final mode = AndroidAccessControlMode.values.firstWhere(
+            (m) => m.key == modeStr,
+            orElse: () => AndroidAccessControlMode.all,
+          );
+          final pkgsRaw = opts['accessControlPackages'];
+          final pkgs = pkgsRaw is List
+              ? pkgsRaw.map((e) => e.toString()).toSet()
+              : <String>{};
+          ab.updateVpnConfig(
+            ab.vpnConfig.copyWith(
+              ipv6: opts['ipv6'] as bool?,
+              dnsHijacking: opts['dnsHijacking'] as bool?,
+              allowBypass: opts['allowBypass'] as bool?,
+              bypassPrivateRoutes: opts['bypassPrivateRoutes'] as bool?,
+              mtu: (opts['mtu'] as num?)?.toInt(),
+              stack: opts['stack'] as String?,
+              congestionController: opts['congestionController'] as String?,
+              accessControlMode: mode,
+              accessControlPackages: pkgs,
+              systemProxy: opts['systemProxy'] as bool?,
+            ),
+          );
+        }
+      } catch (_) {}
+      await ab.refreshVpnState();
       _safeNotify();
     }
   }
@@ -1470,8 +1677,10 @@ class CoreSessionController extends ChangeNotifier {
   }) async {
     final active = _toggleSysProxyInFlight;
     if (active != null) return active;
-    final future = _doToggleSystemProxy(
-      allowOverrideExisting: allowOverrideExisting,
+    final future = _runLifecycle(
+      () => _doToggleSystemProxy(
+        allowOverrideExisting: allowOverrideExisting,
+      ),
     );
     _toggleSysProxyInFlight = future;
     try {
@@ -1513,9 +1722,11 @@ class CoreSessionController extends ChangeNotifier {
   }) async {
     final active = _toggleTunInFlight;
     if (active != null) return active;
-    final future = _doToggleTun(
-      allowTakeoverConfirmed: allowTakeoverConfirmed,
-      autoElevate: autoElevate,
+    final future = _runLifecycle(
+      () => _doToggleTun(
+        allowTakeoverConfirmed: allowTakeoverConfirmed,
+        autoElevate: autoElevate,
+      ),
     );
     _toggleTunInFlight = future;
     try {
@@ -1615,7 +1826,7 @@ class CoreSessionController extends ChangeNotifier {
       } catch (_) {}
       try {
         if (backend.isRunning) {
-          await stopCore(reprobeDirectAfterStop: false)
+          await _stopCoreUnserialized(reprobeDirectAfterStop: false)
               .timeout(const Duration(seconds: 3));
         }
       } catch (_) {}
@@ -1625,7 +1836,7 @@ class CoreSessionController extends ChangeNotifier {
 
     // Already elevated admin: auto-start core if needed, then enable TUN.
     if (!backend.isRunning) {
-      final started = await startCore(
+      final started = await _startCoreUnserialized(
         configYamlPath: _defaultConfigYamlPath ?? isolatedConfig.configYamlPath,
         initialMode: _mode,
       );
@@ -1663,14 +1874,18 @@ class CoreSessionController extends ChangeNotifier {
     final ab = androidBackend;
     if (ab == null) return;
     ab.updateVpnConfig(next);
+    unawaited(ab.saveVpnOptions(next).catchError((_) => false));
     _safeNotify();
   }
 
-  Future<({bool success, String message})> enableAndroidVpn() async {
+  Future<({bool success, String message})> enableAndroidVpn() =>
+      _runLifecycle(_enableAndroidVpnUnserialized);
+
+  Future<({bool success, String message})> _enableAndroidVpnUnserialized() async {
     final ab = androidBackend;
     if (ab == null) return (success: false, message: '非 Android 平台');
     if (!backend.isRunning) {
-      final ok = await startCore();
+      final ok = await _startCoreUnserialized();
       if (!ok) {
         return (success: false, message: lastError.isNotEmpty ? lastError : '内核启动失败');
       }
@@ -1690,7 +1905,10 @@ class CoreSessionController extends ChangeNotifier {
     return (success: res.started, message: res.started ? '已启动 VPN 服务' : res.message);
   }
 
-  Future<({bool success, String message})> disableAndroidVpn() async {
+  Future<({bool success, String message})> disableAndroidVpn() =>
+      _runLifecycle(_disableAndroidVpnUnserialized);
+
+  Future<({bool success, String message})> _disableAndroidVpnUnserialized() async {
     final ab = androidBackend;
     if (ab == null) return (success: false, message: '非 Android 平台');
     await ab.stopVpn();
@@ -1792,9 +2010,13 @@ class CoreSessionController extends ChangeNotifier {
 
   /// Structured, read-only external provider state exposed via `backendState`.
   BackendProvidersState get providersState {
+    final cached = _cachedProvidersState;
+    if (cached != null && _cachedProvidersRev == _providerRev) {
+      return cached;
+    }
     final collisions = _computeCollidingProviderNames();
     final sortedCollisions = collisions.toList()..sort();
-    return BackendProvidersState(
+    final next = BackendProvidersState(
       loadStage: _providerLoadStage,
       lastRefreshSucceeded: _lastProviderRefreshSucceeded,
       lastError: _providerRefreshError,
@@ -1829,6 +2051,9 @@ class CoreSessionController extends ChangeNotifier {
           ? ''
           : '检测到同名跨类型提供器（${sortedCollisions.join('、')}）；当前锁定内核 IPC 按名称寻址时规则提供器会覆盖代理提供器，请重命名以避免冲突。',
     );
+    _cachedProvidersState = next;
+    _cachedProvidersRev = _providerRev;
+    return next;
   }
 
   String _selectedGroupName = '';
@@ -1892,6 +2117,7 @@ class CoreSessionController extends ChangeNotifier {
         if (_selectedGroupName.isNotEmpty && _selectedGroupName != 'GLOBAL') {
           _lastRuleGroupName = _selectedGroupName;
         }
+        _selectedGroupName = '';
         _selectedNodeName = 'DIRECT';
     }
   }
@@ -1899,8 +2125,9 @@ class CoreSessionController extends ChangeNotifier {
   List<CoreRuleItem> _rules = const [];
   List<CoreRuleItem> get rules => _buildEnrichedRules();
 
-  // P06-1: Per-revision unique-connection rule hit tracking.
-  static const int _maxTrackedRuleConnections = 50000;
+  // P06-1 / STAB-02: Per-revision unique-connection rule hit tracking with
+  // active-set + bounded recent-closed LRU pruning so stats never freeze.
+  static const int _maxRecentClosedRuleConnIds = 2000;
   int _ruleStatsRevision = 0;
   String _lastRuleListSignature = '';
   DateTime? _ruleStatsPeriodStart;
@@ -1910,6 +2137,9 @@ class CoreSessionController extends ChangeNotifier {
   final Map<int, int> _ruleHitCountsByIndex = {};
   final Set<String> _seenRuleConnIds = {};
   final Set<String> _unattributedConnIds = {};
+  final LinkedHashSet<String> _recentClosedRuleConnIds = LinkedHashSet<String>();
+  final LinkedHashSet<String> _recentClosedUnattrConnIds =
+      LinkedHashSet<String>();
 
   void _resetRuleHitStats({int? newRevision, bool clearRules = false}) {
     if (newRevision != null) {
@@ -1926,10 +2156,13 @@ class CoreSessionController extends ChangeNotifier {
     _ruleHitCountsByIndex.clear();
     _seenRuleConnIds.clear();
     _unattributedConnIds.clear();
+    _recentClosedRuleConnIds.clear();
+    _recentClosedUnattrConnIds.clear();
     if (clearRules) {
       _rules = const [];
       _lastRuleListSignature = '';
     }
+    _ruleRev++;
     _stateRevision++;
   }
 
@@ -2020,52 +2253,82 @@ class CoreSessionController extends ChangeNotifier {
       changed = true;
     }
     _ruleStatsPeriodEnd = nowUtc;
+
+    final activeIds = <String>{};
     for (final c in conns) {
       final id = c.id.trim();
       final idx = c.ruleIndex;
       if (id.isEmpty) continue;
+      activeIds.add(id);
       if (idx == null || idx < 0 || idx >= _rules.length) {
         if (!_seenRuleConnIds.contains(id) &&
-            !_unattributedConnIds.contains(id)) {
-          if (_unattributedConnIds.length < _maxTrackedRuleConnections) {
-            _unattributedConnIds.add(id);
-            changed = true;
-          } else {
-            _ruleStatsTruncated = true;
-          }
+            !_recentClosedRuleConnIds.contains(id) &&
+            !_unattributedConnIds.contains(id) &&
+            !_recentClosedUnattrConnIds.contains(id)) {
+          _unattributedConnIds.add(id);
+          changed = true;
         }
         continue;
       }
       if (_rules[idx].isShadowedDuplicate) {
         // Locked Go core (`rule_index.go`) maps duplicate `(type, payload, target)`
         // to the first index; never misattribute hits onto shadowed duplicates.
-        if (!_unattributedConnIds.contains(id)) {
-          if (_unattributedConnIds.length < _maxTrackedRuleConnections) {
-            _unattributedConnIds.add(id);
-            changed = true;
-          } else {
-            _ruleStatsTruncated = true;
-          }
+        if (!_unattributedConnIds.contains(id) &&
+            !_recentClosedUnattrConnIds.contains(id)) {
+          _unattributedConnIds.add(id);
+          changed = true;
         }
         continue;
       }
-      if (_seenRuleConnIds.contains(id)) continue;
-      if (_seenRuleConnIds.length >= _maxTrackedRuleConnections) {
-        _ruleStatsTruncated = true;
-        changed = true;
+      if (_seenRuleConnIds.contains(id) ||
+          _recentClosedRuleConnIds.contains(id)) {
         continue;
       }
       _seenRuleConnIds.add(id);
       _ruleHitCountsByIndex[idx] = (_ruleHitCountsByIndex[idx] ?? 0) + 1;
       changed = true;
     }
-    if (changed) _stateRevision++;
+
+    // Prune closed connection IDs into a bounded LRU so long sessions never
+    // permanently cap or freeze rule hit tracking at 50k connections.
+    final closedSeen = _seenRuleConnIds
+        .where((id) => !activeIds.contains(id))
+        .toList(growable: false);
+    for (final id in closedSeen) {
+      _seenRuleConnIds.remove(id);
+      _recentClosedRuleConnIds.add(id);
+    }
+    while (_recentClosedRuleConnIds.length > _maxRecentClosedRuleConnIds) {
+      _recentClosedRuleConnIds.remove(_recentClosedRuleConnIds.first);
+    }
+
+    final closedUnattr = _unattributedConnIds
+        .where((id) => !activeIds.contains(id))
+        .toList(growable: false);
+    for (final id in closedUnattr) {
+      _unattributedConnIds.remove(id);
+      _recentClosedUnattrConnIds.add(id);
+    }
+    while (_recentClosedUnattrConnIds.length > _maxRecentClosedRuleConnIds) {
+      _recentClosedUnattrConnIds.remove(_recentClosedUnattrConnIds.first);
+    }
+
+    if (changed) {
+      _ruleRev++;
+      _stateRevision++;
+    }
     return changed;
   }
 
   /// Unified, read-only per-revision rule hit statistics (P06-1).
   BackendRuleStatsState get ruleStatsState {
     final canReportCounts = backend.isRunning && _ruleStatsSampled;
+    final cached = _cachedRuleStatsState;
+    if (cached != null &&
+        _cachedRulesRev == _ruleRev &&
+        _cachedRulesRunning == canReportCounts) {
+      return cached;
+    }
     final items = List<BackendRuleSummary>.generate(_rules.length, (i) {
       final r = _rules[i];
       final hitCount = (!canReportCounts || r.isShadowedDuplicate)
@@ -2085,16 +2348,21 @@ class CoreSessionController extends ChangeNotifier {
         statsPeriodEnd: _ruleStatsPeriodEnd?.toUtc(),
       );
     }, growable: false);
-    return BackendRuleStatsState(
+    final next = BackendRuleStatsState(
       configRevision: _ruleStatsRevision,
       statsAvailable: canReportCounts,
       statsPeriodStart: _ruleStatsPeriodStart?.toUtc(),
       statsPeriodEnd: _ruleStatsPeriodEnd?.toUtc(),
-      uniqueConnectionCount: _seenRuleConnIds.length,
-      unattributedConnectionCount: _unattributedConnIds.length,
+      uniqueConnectionCount: _seenRuleConnIds.length + _recentClosedRuleConnIds.length,
+      unattributedConnectionCount:
+          _unattributedConnIds.length + _recentClosedUnattrConnIds.length,
       truncated: _ruleStatsTruncated,
       items: items,
     );
+    _cachedRuleStatsState = next;
+    _cachedRulesRev = _ruleRev;
+    _cachedRulesRunning = canReportCounts;
+    return next;
   }
 
   List<CoreConnectionItem> get connections => telemetry.rawConnections;
@@ -2324,6 +2592,17 @@ class CoreSessionController extends ChangeNotifier {
   Future<bool> startCore({
     String? configYamlPath,
     MihomoMode? initialMode,
+  }) =>
+      _runLifecycle(
+        () => _startCoreUnserialized(
+          configYamlPath: configYamlPath,
+          initialMode: initialMode,
+        ),
+      );
+
+  Future<bool> _startCoreUnserialized({
+    String? configYamlPath,
+    MihomoMode? initialMode,
   }) async {
     if (isPlatformUnimplemented) {
       _markNotImplemented();
@@ -2470,7 +2749,16 @@ class CoreSessionController extends ChangeNotifier {
   }
 
   /// Cleanly stops the owned core process and verifies the normal network exit.
-  Future<void> stopCore({bool reprobeDirectAfterStop = true}) async {
+  Future<void> stopCore({bool reprobeDirectAfterStop = true}) =>
+      _runLifecycle(
+        () => _stopCoreUnserialized(
+          reprobeDirectAfterStop: reprobeDirectAfterStop,
+        ),
+      );
+
+  Future<void> _stopCoreUnserialized({
+    bool reprobeDirectAfterStop = true,
+  }) async {
     cancelDelayTests();
     _stopPolling();
     _probeGeneration++; // Invalidate any in-flight core probes.
@@ -2486,6 +2774,26 @@ class CoreSessionController extends ChangeNotifier {
     _profileApplyStatus = ProfileApplyStatus.idle;
     _lifecycle = CoreLifecycleStatus.stopping;
     _safeNotify();
+
+    // Release OS network takeover cleanly BEFORE stopping the core process.
+    if (Platform.isWindows) {
+      if (systemProxy.appliedByUs) {
+        try {
+          await systemProxy.restoreOnExit().timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
+      if (tunManager.isEnabled && backend.isRunning) {
+        try {
+          await tunManager
+              .disable(applyToCore: _applyTunPatch)
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
+    } else if (androidBackend != null && androidBackend!.isVpnRunning) {
+      try {
+        await androidBackend!.stopVpn();
+      } catch (_) {}
+    }
 
     await backend.stop();
 
@@ -2505,6 +2813,8 @@ class CoreSessionController extends ChangeNotifier {
     _providerRefreshError = '';
     _lastProvidersLoadedAt = null;
     _delayResults.clear();
+    _proxyRev++;
+    _providerRev++;
     _resetRuleHitStats(clearRules: true);
     telemetry.onCoreDisconnected();
     _selectedGroupName = '';
@@ -2517,6 +2827,7 @@ class CoreSessionController extends ChangeNotifier {
         reason: '内核已停止',
       ),
     );
+    _pushTraySnapshot();
     _safeNotify();
 
     if (reprobeDirectAfterStop && !_disposed && !isPlatformUnimplemented) {
@@ -2556,9 +2867,32 @@ class CoreSessionController extends ChangeNotifier {
   }
 
   /// Loads and validates a real local YAML config into the running core.
-  Future<bool> loadConfigFile(String yamlPath) async {
+  Future<bool> loadConfigFile(
+    String yamlPath, {
+    String? appliedProfileId,
+    String? sourceKey,
+    Map<String, String>? nodeIdByName,
+    bool refreshOsStatus = true,
+  }) =>
+      _runLifecycle(
+        () => _loadConfigFileUnserialized(
+          yamlPath,
+          appliedProfileId: appliedProfileId,
+          sourceKey: sourceKey,
+          nodeIdByName: nodeIdByName,
+          refreshOsStatus: refreshOsStatus,
+        ),
+      );
+
+  Future<bool> _loadConfigFileUnserialized(
+    String yamlPath, {
+    String? appliedProfileId,
+    String? sourceKey,
+    Map<String, String>? nodeIdByName,
+    bool refreshOsStatus = true,
+  }) async {
     if (!backend.isRunning) {
-      return startCore(configYamlPath: yamlPath);
+      return _startCoreUnserialized(configYamlPath: yamlPath);
     }
     cancelDelayTests();
     _configRevision++;
@@ -2569,20 +2903,48 @@ class CoreSessionController extends ChangeNotifier {
       tunManager.setReloading(true);
       await backend.applyConfig(
         configYamlPath: yamlPath,
-        selectedMap: _effectiveSelectionMapFor(_activeProfileId),
+        selectedMap: _effectiveSelectionMapFor(
+          appliedProfileId ?? _activeProfileId,
+        ),
       );
+      if (appliedProfileId != null) {
+        _appliedProfileId = appliedProfileId;
+      }
+      if (sourceKey != null) {
+        _appliedSourceKey = sourceKey;
+        _activeSourceKey = sourceKey;
+      }
+      if (nodeIdByName != null) {
+        final frozen = Map<String, String>.unmodifiable(nodeIdByName);
+        _appliedNodeIdByName = frozen;
+        _activeNodeIdByName = frozen;
+      }
       if (candidateSha.isNotEmpty) {
         _appliedConfigSha256 = candidateSha;
       }
       _appliedYamlPath = yamlPath;
+      _appliedRevision++;
       _delayResults.clear();
-      _resetRuleHitStats();
+      _proxyRev++;
+      _resetRuleHitStats(newRevision: _appliedRevision);
       _providerErrors.clear();
       _providerErrorsById.clear();
       _providerHealthResults.clear();
       _providerHealthTaskGen.updateAll((_, v) => v + 1);
+      _providerRev++;
       await refreshCoreSnapshot();
       tunManager.setReloading(false);
+      if (refreshOsStatus && Platform.isWindows) {
+        final port =
+            backend.isRunning ? backend.activeMixedPort : isolatedConfig.mixedPort;
+        await systemProxy.refreshStatus(
+          targetPort: port,
+          ownCorePid: backend.corePid,
+          checkRecoveryJournal: false,
+        );
+        await tunManager.refreshEnvironment(checkJournal: false);
+        _pushTraySnapshot();
+      }
       await verifyExit(
         targetProxyName: _resolveProbeTarget(),
         isSwitch: true,
@@ -2628,8 +2990,29 @@ class CoreSessionController extends ChangeNotifier {
   }
 
   /// Switches real Mihomo outbound mode (`rule` / `global` / `direct`) and
-  /// re-verifies the actual outbound exit path.
+  /// re-verifies the actual outbound exit path. Persists session ONLY after
+  /// IPC succeeds; rolls back local state cleanly on failure.
   Future<bool> setOutboundMode(MihomoMode nextMode) async {
+    final prevMode = _mode;
+    final prevGroup = _selectedGroupName;
+    final prevNode = _selectedNodeName;
+    final prevLastRuleGroup = _lastRuleGroupName;
+    final seq = ++_modeSeq;
+
+    if (!backend.isRunning) {
+      if (_mode == MihomoMode.rule &&
+          _selectedGroupName.isNotEmpty &&
+          _selectedGroupName != 'GLOBAL') {
+        _lastRuleGroupName = _selectedGroupName;
+      }
+      _mode = nextMode;
+      _syncSelectionForCurrentMode();
+      stateMachine.dispatch(OutboundModeChangedEvent(_toGlobeMode(nextMode)));
+      unawaited(_persistSession());
+      _safeNotify();
+      return true;
+    }
+
     if (_mode == MihomoMode.rule &&
         _selectedGroupName.isNotEmpty &&
         _selectedGroupName != 'GLOBAL') {
@@ -2638,12 +3021,8 @@ class CoreSessionController extends ChangeNotifier {
     _mode = nextMode;
     _syncSelectionForCurrentMode();
     stateMachine.dispatch(OutboundModeChangedEvent(_toGlobeMode(nextMode)));
-    unawaited(_persistSession());
     _safeNotify();
 
-    if (!backend.isRunning) {
-      return true;
-    }
     _setOperation(
       BackendOperationKind.switchMode,
       BackendOperationStatus.inProgress,
@@ -2651,27 +3030,39 @@ class CoreSessionController extends ChangeNotifier {
     );
     try {
       await backend.setMode(nextMode);
+      if (seq != _modeSeq || _disposed) return false;
+      unawaited(_persistSession());
       await verifyExit(
         targetProxyName: _resolveProbeTarget(),
         isSwitch: true,
         forceSpin: true,
       );
+      if (seq != _modeSeq || _disposed) return false;
       _setOperation(
         BackendOperationKind.switchMode,
         BackendOperationStatus.succeeded,
         userMessage: '已切换为${nextMode.label}模式',
       );
+      _pushTraySnapshot();
       return true;
     } catch (e) {
-      _lastError = e.toString();
-      _appendLocalLog('error', '切换模式失败：$_lastError');
-      _setOperation(
-        BackendOperationKind.switchMode,
-        BackendOperationStatus.failed,
-        userMessage: _toUserFriendlyError(_lastError),
-        errorCode: 'switch_mode_failed',
-        technicalDetail: LogRedactor.sanitizeError(e),
-      );
+      if (seq == _modeSeq && !_disposed) {
+        _mode = prevMode;
+        _selectedGroupName = prevGroup;
+        _selectedNodeName = prevNode;
+        _lastRuleGroupName = prevLastRuleGroup;
+        stateMachine.dispatch(OutboundModeChangedEvent(_toGlobeMode(prevMode)));
+        _lastError = e.toString();
+        _appendLocalLog('error', '切换模式失败（已回滚）：$_lastError');
+        _setOperation(
+          BackendOperationKind.switchMode,
+          BackendOperationStatus.failed,
+          userMessage: _toUserFriendlyError(_lastError),
+          errorCode: 'switch_mode_failed',
+          technicalDetail: LogRedactor.sanitizeError(e),
+        );
+        _pushTraySnapshot();
+      }
       return false;
     }
   }
@@ -2704,6 +3095,10 @@ class CoreSessionController extends ChangeNotifier {
     }
 
     _lastError = '';
+    final prevGroup = _selectedGroupName;
+    final prevNode = _selectedNodeName;
+    final prevLastRuleGroup = _lastRuleGroupName;
+    final prevPhase = _phase;
     if (groupName != 'GLOBAL') {
       _lastRuleGroupName = groupName;
     }
@@ -2792,13 +3187,19 @@ class CoreSessionController extends ChangeNotifier {
       return _phase == RealConnectionPhase.verified;
     } catch (e) {
       if (affectsActiveHome && gen == _probeGeneration && !_disposed) {
+        _selectedGroupName = prevGroup;
+        _selectedNodeName = prevNode;
+        _lastRuleGroupName = prevLastRuleGroup;
         _lastError = e.toString();
-        _phase = RealConnectionPhase.failed;
+        _phase = prevPhase == RealConnectionPhase.verified
+            ? RealConnectionPhase.verified
+            : RealConnectionPhase.failed;
         stateMachine.dispatch(
           ExitProbeFailedEvent(txId: txId, reason: '切换节点失败：$e'),
         );
         _safeNotify();
       } else if (!_disposed) {
+        _lastRuleGroupName = prevLastRuleGroup;
         _lastError = e.toString();
         _safeNotify();
       }
@@ -2824,11 +3225,11 @@ class CoreSessionController extends ChangeNotifier {
   }
 
   /// Selects which proxy group the home flag globe tracks in Rule mode and
-  /// verifies its actual exit path.
+  /// verifies its actual exit path. No-op in `GLOBAL` or `DIRECT` mode so it
+  /// never corrupts the active mode's selection state.
   Future<void> focusGroup(String groupName) async {
-    if (groupName != 'GLOBAL') {
-      _lastRuleGroupName = groupName;
-    }
+    if (_mode != MihomoMode.rule || groupName == 'GLOBAL') return;
+    _lastRuleGroupName = groupName;
     _selectedGroupName = groupName;
     final grp = _proxies[groupName];
     if (grp != null && grp.now.isNotEmpty) {
@@ -3275,6 +3676,7 @@ class CoreSessionController extends ChangeNotifier {
       exitIp: info.ip,
       countryCode: cc,
       verifiedAt: _clock().toUtc(),
+      sourceKey: probeSourceKey,
     );
     if (!saved) {
       _logNodeExitSkip('persist_rejected_or_failed');
@@ -3471,6 +3873,7 @@ class CoreSessionController extends ChangeNotifier {
       final snap = await backend.listProxies();
       _proxies = snap;
       _syncSelectionForCurrentMode();
+      _proxyRev++;
       _stateRevision++;
       unawaited(_warmSelectedLeafNodeIds());
       if (notify) _safeNotify();
@@ -3483,6 +3886,7 @@ class CoreSessionController extends ChangeNotifier {
     if (!backend.isRunning) return;
     final seq = ++_providerRefreshSeq;
     _providerLoadStage = ProviderLoadStage.loading;
+    _providerRev++;
     _stateRevision++;
     if (notify) _safeNotify();
     try {
@@ -3494,6 +3898,7 @@ class CoreSessionController extends ChangeNotifier {
       _lastProvidersLoadedAt = _clock().toUtc();
       _providerLoadStage =
           list.isEmpty ? ProviderLoadStage.empty : ProviderLoadStage.loaded;
+      _providerRev++;
       _stateRevision++;
       if (notify) _safeNotify();
     } catch (e) {
@@ -3503,6 +3908,7 @@ class CoreSessionController extends ChangeNotifier {
       _providerRefreshError = _toUserFriendlyError(e.toString());
       _providerLoadStage = ProviderLoadStage.failed;
       _appendLocalLog('warning', '读取 Provider 失败：$_providerRefreshError');
+      _providerRev++;
       _stateRevision++;
       if (notify) _safeNotify();
     }
@@ -3524,6 +3930,7 @@ class CoreSessionController extends ChangeNotifier {
     if (collisions.contains(item.name) && item.isProxyProvider) {
       const msg = '检测到同名规则提供器与代理提供器，当前内核按名称寻址无法安全区分，请先重命名其中一个提供器';
       _providerErrorsById[providerId] = msg;
+      _providerRev++;
       _appendLocalLog('warning', '阻止同名冲突 Provider 更新（$providerId）：$msg');
       _safeNotify();
       return false;
@@ -3533,6 +3940,7 @@ class CoreSessionController extends ChangeNotifier {
     _updatingProviders.add(item.name);
     _providerErrorsById.remove(providerId);
     _providerErrors.remove(item.name);
+    _providerRev++;
     _safeNotify();
     try {
       await backend.updateProvider(item.name);
@@ -3561,6 +3969,7 @@ class CoreSessionController extends ChangeNotifier {
     } finally {
       _updatingProviderIds.remove(providerId);
       _updatingProviders.remove(item.name);
+      _providerRev++;
       _safeNotify();
     }
   }
@@ -3638,6 +4047,7 @@ class CoreSessionController extends ChangeNotifier {
       message: '已取消健康检查',
       updatedAt: _clock().toUtc(),
     );
+    _providerRev++;
     _safeNotify();
   }
 
@@ -3683,6 +4093,7 @@ class CoreSessionController extends ChangeNotifier {
       );
       if (!_disposed && _providerHealthTaskGen[providerId] == myGen) {
         _providerHealthResults[providerId] = res;
+        _providerRev++;
         if (status == ProviderHealthCheckStatus.running &&
             completedCount > 0 &&
             completedCount < totalCount) {
@@ -3782,6 +4193,7 @@ class CoreSessionController extends ChangeNotifier {
         }
         _delayResults[name] = result;
         completedCount++;
+        _proxyRev++;
         if (result.isAvailable) {
           availableCount++;
         } else {
@@ -3865,6 +4277,7 @@ class CoreSessionController extends ChangeNotifier {
       );
       if (_disposed || !backend.isRunning) return;
       _rules = assigned;
+      _ruleRev++;
       _stateRevision++;
       if (notify) _safeNotify();
     } catch (e) {
@@ -3953,6 +4366,7 @@ class CoreSessionController extends ChangeNotifier {
       state: ProxyDelayState.testing,
       testUrl: effectiveUrl,
     );
+    _proxyRev++;
     _safeNotify();
 
     ProxyDelayResult result;
@@ -3973,6 +4387,7 @@ class CoreSessionController extends ChangeNotifier {
 
     if (!_disposed) {
       _delayResults[proxyName] = result;
+      _proxyRev++;
       _safeNotify();
       if (evaluateAutoFailover &&
           _nodePrefs.autoFailover &&
@@ -4115,6 +4530,7 @@ class CoreSessionController extends ChangeNotifier {
       total: uniqueNames.length,
       label: label,
     );
+    _proxyRev++;
     _safeNotify();
 
     Future<void> worker() async {
@@ -4151,6 +4567,7 @@ class CoreSessionController extends ChangeNotifier {
         }
         _delayResults[name] = result;
         completed++;
+        _proxyRev++;
         _batchProgress = BatchDelayProgress(
           running: true,
           completed: completed,
@@ -4174,6 +4591,7 @@ class CoreSessionController extends ChangeNotifier {
 
     if (batchGen == _delayBatchGeneration) {
       _batchProgress = BatchDelayProgress.idle;
+      _proxyRev++;
       _appendLocalLog(
         'info',
         '$label 完成（$completed/${uniqueNames.length}，并发上限=$workerCount，模式=${_mode.label}）',
@@ -4219,6 +4637,8 @@ class CoreSessionController extends ChangeNotifier {
         _delayResults[key] = ProxyDelayResult.fromRawCode(-3);
       }
     }
+    _proxyRev++;
+    _providerRev++;
     _appendLocalLog('info', '已取消正在进行的批量测速/健康检查');
     _safeNotify();
   }
@@ -4384,6 +4804,7 @@ class CoreSessionController extends ChangeNotifier {
     final needsRestart =
         changes.any((c) => c.applyMode == ConfigApplyMode.restartRequired);
     final targetFile = File(targetYamlPath);
+    final effectiveSelected = _effectiveSelectionMapFor(_activeProfileId);
 
     if (backend.isRunning) {
       final coreErr = await backend.validateYamlContent(nextYaml);
@@ -4410,8 +4831,12 @@ class CoreSessionController extends ChangeNotifier {
         await targetFile.writeAsString(nextYaml, flush: true);
       }
       writeCommitted = true;
+      final nextSha = sha256Hex(
+        nextYaml.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim(),
+      );
 
       if (!backend.isRunning) {
+        if (nextSha.isNotEmpty) _appliedConfigSha256 = nextSha;
         recordConfigRollbackOutcome(
           status: ConfigRollbackStatus.notAttempted,
           detail: '内核未启动，仅保存配置',
@@ -4428,8 +4853,15 @@ class CoreSessionController extends ChangeNotifier {
       if (!needsRestart && changes.isNotEmpty) {
         final patch = previousConfig.buildHotReloadPatch(nextConfig);
         if (patch.isNotEmpty) {
+          // Always preserve real OS TUN enablement inside `patch['tun']`.
+          if (patch['tun'] is Map) {
+            final tunPatch = Map<String, dynamic>.from(patch['tun'] as Map);
+            tunPatch['enable'] = tunManager.isEnabled;
+            patch['tun'] = tunPatch;
+          }
           await backend.patchLiveConfig(patch);
         }
+        if (nextSha.isNotEmpty) _appliedConfigSha256 = nextSha;
         recordConfigRollbackOutcome(status: ConfigRollbackStatus.unknown);
         return (
           success: true,
@@ -4439,7 +4871,11 @@ class CoreSessionController extends ChangeNotifier {
         );
       }
 
-      await backend.applyConfigExact(configYamlPath: targetFile.path);
+      await backend.applyConfigExact(
+        configYamlPath: targetFile.path,
+        selectedMap: effectiveSelected,
+      );
+      if (nextSha.isNotEmpty) _appliedConfigSha256 = nextSha;
       recordConfigRollbackOutcome(status: ConfigRollbackStatus.unknown);
       _resetRuleHitStats();
       await refreshCoreSnapshot();
@@ -4478,7 +4914,10 @@ class CoreSessionController extends ChangeNotifier {
           await targetFile.writeAsString(previousYaml, flush: true);
         }
         if (backend.isRunning) {
-          await backend.applyConfigExact(configYamlPath: targetFile.path);
+          await backend.applyConfigExact(
+            configYamlPath: targetFile.path,
+            selectedMap: effectiveSelected,
+          );
         }
         rolledBack = true;
       } catch (rbErr) {
@@ -4574,7 +5013,14 @@ class CoreSessionController extends ChangeNotifier {
     if (status == CoreLifecycleStatus.error) {
       cancelDelayTests();
       _stopPolling();
-      _appliedProfileId = '';
+      _appliedProfileId = null;
+      _appliedYamlPath = '';
+      _appliedConfigSha256 = '';
+      _appliedSourceKey = '';
+      _appliedNodeIdByName = const {};
+      _proxies = CoreProxiesSnapshot.empty;
+      _proxyRev++;
+      telemetry.onCoreDisconnected();
       _phase = RealConnectionPhase.failed;
       // Crash-safety: immediately restore WinINet system proxy if our dead core
       // owned it, preventing a total Windows HTTP/HTTPS blackout on exit/crash.
@@ -4587,10 +5033,15 @@ class CoreSessionController extends ChangeNotifier {
         unawaited(
           tunManager.refreshEnvironment(force: true).catchError((Object _) {}),
         );
+      } else if (androidBackend != null && androidBackend!.isVpnRunning) {
+        unawaited(
+          androidBackend!.stopVpn().catchError((Object _) {}),
+        );
       }
       stateMachine.dispatch(
         CoreStatusChangedEvent(GlobeCoreStatus.error, reason: _lastError),
       );
+      _pushTraySnapshot();
     }
     _safeNotify();
   }
@@ -4622,20 +5073,18 @@ class CoreSessionController extends ChangeNotifier {
   }
 
   /// Unified, immutable, log-free backend state snapshot for the frontend layer.
-  /// Memoized by [_stateRevision] + live backend/telemetry markers so repeated
-  /// reads within the same state do not rebuild the full snapshot tree.
+  /// Memoized by [_stateRevision] (decoupled from 1Hz telemetry ticks) + live
+  /// backend markers so repeated reads or traffic ticks never rebuild rules.
   BackendStateSnapshot get backendState {
     final running = backend.isRunning;
     final cPid = backend.corePid;
     final mixedPort = running ? backend.activeMixedPort : isolatedConfig.mixedPort;
-    final tVer = telemetry.telemetryVersion;
     final cached = _cachedBackendState;
     if (cached != null &&
         _cachedBackendStateRevision == _stateRevision &&
         _cachedBackendRunning == running &&
         _cachedBackendPid == cPid &&
-        _cachedBackendMixedPort == mixedPort &&
-        _cachedTelemetryVersion == tVer) {
+        _cachedBackendMixedPort == mixedPort) {
       return cached;
     }
 
@@ -4649,7 +5098,6 @@ class CoreSessionController extends ChangeNotifier {
     _cachedBackendRunning = running;
     _cachedBackendPid = cPid;
     _cachedBackendMixedPort = mixedPort;
-    _cachedTelemetryVersion = tVer;
     return snapshot;
   }
 
@@ -4689,22 +5137,29 @@ class CoreSessionController extends ChangeNotifier {
           )
         : null;
 
-    final groupSummaries = <BackendProxyGroupSummary>[
-      for (final g in _proxies.allGroups)
-        BackendProxyGroupSummary(
-          name: g.name,
-          type: g.type,
-          typeLabel: g.typeLabel,
-          isSelectable: g.isSelectable,
-          isAutoGroup: g.isAutoGroup,
-          hidden: g.hidden,
-          currentNode: g.now,
-          nodes: [
-            for (final member in g.all)
-              _buildNodeSummary(member, isSelected: g.now == member),
-          ],
-        ),
-    ];
+    final List<BackendProxyGroupSummary> groupSummaries;
+    if (_cachedGroupSummaries != null && _cachedGroupsProxyRev == _proxyRev) {
+      groupSummaries = _cachedGroupSummaries!;
+    } else {
+      groupSummaries = [
+        for (final g in _proxies.allGroups)
+          BackendProxyGroupSummary(
+            name: g.name,
+            type: g.type,
+            typeLabel: g.typeLabel,
+            isSelectable: g.isSelectable,
+            isAutoGroup: g.isAutoGroup,
+            hidden: g.hidden,
+            currentNode: g.now,
+            nodes: [
+              for (final member in g.all)
+                _buildNodeSummary(member, isSelected: g.now == member),
+            ],
+          ),
+      ];
+      _cachedGroupSummaries = groupSummaries;
+      _cachedGroupsProxyRev = _proxyRev;
+    }
 
     final exitInfo = _lastVerifiedInfo;
     final exitStatus = BackendExitStatus(
@@ -4815,8 +5270,14 @@ class CoreSessionController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _delayBatchGeneration++;
+    _networkChangeGen++;
+    _powerResumeGen++;
     _dnsNotifyTimer?.cancel();
     _dnsNotifyTimer = null;
+    _networkChangeDebounceTimer?.cancel();
+    _networkChangeDebounceTimer = null;
+    _powerResumeDebounceTimer?.cancel();
+    _powerResumeDebounceTimer = null;
     _stopPolling();
     unawaited(_logSub?.cancel());
     unawaited(_statusSub?.cancel());
@@ -4828,11 +5289,21 @@ class CoreSessionController extends ChangeNotifier {
     if (_ownsNodeExitStore) {
       nodeExitStore.dispose();
     }
-    unawaited(desktopBridge.dispose());
-    systemProxy.dispose();
-    tunManager.dispose();
-    telemetry.dispose();
-    logStore.dispose();
+    if (_ownsDesktopBridge) {
+      unawaited(desktopBridge.dispose());
+    }
+    if (_ownsSystemProxy) {
+      systemProxy.dispose();
+    }
+    if (_ownsTunManager) {
+      tunManager.dispose();
+    }
+    if (_ownsTelemetry) {
+      telemetry.dispose();
+    }
+    if (_ownsLogStore) {
+      logStore.dispose();
+    }
     super.dispose();
   }
 }

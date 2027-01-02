@@ -46,7 +46,6 @@ class AccessRow extends StatelessWidget {
     final tap = pending ? null : onTap;
     final control = InkWell(
       onTap: tap,
-      hoverColor: help.isEmpty ? null : Colors.transparent,
       borderRadius: BorderRadius.circular(6),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
@@ -91,15 +90,6 @@ class AccessRow extends StatelessWidget {
                 control: Switch(
                   value: value,
                   onChanged: tap == null ? null : (_) => tap(),
-                  inactiveThumbColor: Colors.white,
-                  activeThumbColor: Colors.white,
-                  inactiveTrackColor: c.isDark
-                      ? c.hairlineStrong
-                      : const Color(0xffbbbcc2),
-                  trackOutlineColor: const WidgetStatePropertyAll(
-                    Colors.transparent,
-                  ),
-                  activeTrackColor: c.accent,
                 ),
               ),
             ),
@@ -127,8 +117,8 @@ class RouteModeControl extends StatelessWidget {
       child: Material(
         color: c.surfaceSubtle,
         borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          height: 46,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 46),
           child: Stack(
             children: [
               Positioned.fill(

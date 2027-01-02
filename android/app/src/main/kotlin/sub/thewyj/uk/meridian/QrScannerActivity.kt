@@ -37,6 +37,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import java.util.EnumMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -50,29 +51,43 @@ class QrScannerActivity : Activity() {
         const val EXTRA_QR_RESULT = "qr_result"
         private const val REQ_CAMERA_PERM = 9101
         private const val REQ_PICK_IMAGE = 9102
+        private const val KEY_PERM_REQUESTED = "camera_perm_requested"
+        private const val MAX_GALLERY_EDGE_PX = 1600
     }
 
     private lateinit var textureView: TextureView
     private lateinit var statusView: TextView
 
+    private val decodeExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "MeridianQrDecode").apply { isDaemon = true }
+    }
     private var cameraThread: HandlerThread? = null
     private var cameraHandler: Handler? = null
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var imageReader: ImageReader? = null
+    private var previewSurface: Surface? = null
+    private var yuvBuffer: ByteArray = ByteArray(0)
+    private var cameraPermRequested = false
+
+    @Volatile
+    private var isPaused = false
     private val finished = AtomicBoolean(false)
     private val decoding = AtomicBoolean(false)
 
-    private val reader: MultiFormatReader by lazy {
+    private fun createQrReader(): MultiFormatReader {
         val hints = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java).apply {
             put(DecodeHintType.POSSIBLE_FORMATS, listOf(BarcodeFormat.QR_CODE))
             put(DecodeHintType.TRY_HARDER, true)
         }
-        MultiFormatReader().apply { setHints(hints) }
+        return MultiFormatReader().apply { setHints(hints) }
     }
+
+    private val cameraReader: MultiFormatReader by lazy { createQrReader() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cameraPermRequested = savedInstanceState?.getBoolean(KEY_PERM_REQUESTED, false) ?: false
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -131,8 +146,14 @@ class QrScannerActivity : Activity() {
         setContentView(root)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PERM_REQUESTED, cameraPermRequested)
+    }
+
     override fun onResume() {
         super.onResume()
+        isPaused = false
         startCameraThread()
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             if (textureView.isAvailable) {
@@ -140,15 +161,26 @@ class QrScannerActivity : Activity() {
             } else {
                 textureView.surfaceTextureListener = surfaceListener
             }
-        } else {
+        } else if (!cameraPermRequested) {
+            cameraPermRequested = true
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA_PERM)
+        } else {
+            statusView.text = "未授予相机权限，可使用「从相册识别」"
         }
     }
 
     override fun onPause() {
+        isPaused = true
         closeCamera()
         stopCameraThread()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        isPaused = true
+        closeCamera()
+        decodeExecutor.shutdownNow()
+        super.onDestroy()
     }
 
     private val surfaceListener = object : TextureView.SurfaceTextureListener {
@@ -216,6 +248,12 @@ class QrScannerActivity : Activity() {
 
             manager.openCamera(camId, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
+                    if (isPaused || isDestroyed || finished.get()) {
+                        try {
+                            device.close()
+                        } catch (_: Throwable) {}
+                        return
+                    }
                     cameraDevice = device
                     startPreview(device, targetSize)
                 }
@@ -249,13 +287,18 @@ class QrScannerActivity : Activity() {
     }
 
     private fun startPreview(device: CameraDevice, size: Size) {
+        if (isPaused || isDestroyed) return
         val st = textureView.surfaceTexture ?: return
         st.setDefaultBufferSize(size.width, size.height)
-        val previewSurface = Surface(st)
+        try {
+            previewSurface?.release()
+        } catch (_: Throwable) {}
+        val surface = Surface(st)
+        previewSurface = surface
         val readerSurface = imageReader?.surface ?: return
         try {
             val req = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-                addTarget(previewSurface)
+                addTarget(surface)
                 addTarget(readerSurface)
                 set(
                     CaptureRequest.CONTROL_AF_MODE,
@@ -264,10 +307,15 @@ class QrScannerActivity : Activity() {
             }
             @Suppress("DEPRECATION")
             device.createCaptureSession(
-                listOf(previewSurface, readerSurface),
+                listOf(surface, readerSurface),
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(session: CameraCaptureSession) {
-                        if (cameraDevice == null) return
+                        if (isPaused || cameraDevice == null) {
+                            try {
+                                session.close()
+                            } catch (_: Throwable) {}
+                            return
+                        }
                         captureSession = session
                         try {
                             session.setRepeatingRequest(req.build(), null, cameraHandler)
@@ -290,21 +338,36 @@ class QrScannerActivity : Activity() {
         val width = image.width
         val height = image.height
         val rowStride = yPlane.rowStride
+        val pixelStride = yPlane.pixelStride
         val buf = yPlane.buffer
-        val data = ByteArray(width * height)
-        for (row in 0 until height) {
-            buf.position(row * rowStride)
-            buf.get(data, row * width, width)
+        val needed = width * height
+        if (yuvBuffer.size != needed) {
+            yuvBuffer = ByteArray(needed)
+        }
+        val data = yuvBuffer
+        if (pixelStride == 1) {
+            for (row in 0 until height) {
+                buf.position(row * rowStride)
+                buf.get(data, row * width, width)
+            }
+        } else {
+            for (row in 0 until height) {
+                val rowBase = row * rowStride
+                val dstBase = row * width
+                for (col in 0 until width) {
+                    data[dstBase + col] = buf.get(rowBase + col * pixelStride)
+                }
+            }
         }
         return try {
             val source = PlanarYUVLuminanceSource(
                 data, width, height, 0, 0, width, height, false,
             )
-            reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
+            cameraReader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
         } catch (_: Throwable) {
             null
         } finally {
-            reader.reset()
+            cameraReader.reset()
         }
     }
 
@@ -313,48 +376,88 @@ class QrScannerActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
         }
-        @Suppress("DEPRECATION")
-        startActivityForResult(intent, REQ_PICK_IMAGE)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_PICK_IMAGE)
+        } catch (_: Throwable) {
+            statusView.text = "无法打开系统相册"
+        }
     }
 
     private fun decodeImageUri(uri: Uri) {
-        try {
-            val stream = contentResolver.openInputStream(uri) ?: return
-            val bmp = stream.use { BitmapFactory.decodeStream(it) } ?: run {
-                statusView.text = "无法解析所选图片"
-                return
+        statusView.text = "正在识别图片中的二维码…"
+        decodeExecutor.execute {
+            val galleryReader = createQrReader()
+            val message: String? = try {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                val srcW = bounds.outWidth
+                val srcH = bounds.outHeight
+                if (srcW <= 0 || srcH <= 0) {
+                    "无法解析所选图片"
+                } else {
+                    var sample = 1
+                    while (srcW / sample > MAX_GALLERY_EDGE_PX || srcH / sample > MAX_GALLERY_EDGE_PX) {
+                        sample *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bmp = contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, opts)
+                    }
+                    if (bmp == null) {
+                        "无法解析所选图片"
+                    } else {
+                        try {
+                            val w = bmp.width
+                            val h = bmp.height
+                            val totalPixels = w.toLong() * h.toLong()
+                            if (w <= 0 || h <= 0 || totalPixels > 4_000_000L) {
+                                "图片尺寸超出限制"
+                            } else {
+                                val pixels = IntArray(w * h)
+                                bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+                                val source = RGBLuminanceSource(w, h, pixels)
+                                val text = try {
+                                    galleryReader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
+                                } finally {
+                                    galleryReader.reset()
+                                }
+                                if (!text.isNullOrBlank()) {
+                                    if (!isDestroyed && !finished.get()) {
+                                        returnQr(text)
+                                    }
+                                    null
+                                } else {
+                                    "图片中未识别到二维码"
+                                }
+                            }
+                        } finally {
+                            bmp.recycle()
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                "图片中未识别到二维码"
             }
-            val w = bmp.width
-            val h = bmp.height
-            if (w <= 0 || h <= 0 || w * h > 16_000_000) {
-                bmp.recycle()
-                statusView.text = "图片尺寸超出限制"
-                return
+            if (message != null && !isDestroyed && !finished.get()) {
+                runOnUiThread {
+                    if (!isDestroyed && !finished.get()) {
+                        statusView.text = message
+                    }
+                }
             }
-            val pixels = IntArray(w * h)
-            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
-            bmp.recycle()
-            val source = RGBLuminanceSource(w, h, pixels)
-            val text = try {
-                reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
-            } finally {
-                reader.reset()
-            }
-            if (!text.isNullOrBlank()) {
-                returnQr(text)
-            } else {
-                statusView.text = "图片中未识别到二维码"
-            }
-        } catch (_: Throwable) {
-            statusView.text = "图片中未识别到二维码"
         }
     }
 
     private fun returnQr(text: String) {
         if (!finished.compareAndSet(false, true)) return
         runOnUiThread {
-            setResult(RESULT_OK, Intent().putExtra(EXTRA_QR_RESULT, text))
-            finish()
+            if (!isDestroyed) {
+                setResult(RESULT_OK, Intent().putExtra(EXTRA_QR_RESULT, text))
+                finish()
+            }
         }
     }
 
@@ -371,6 +474,10 @@ class QrScannerActivity : Activity() {
             imageReader?.close()
         } catch (_: Throwable) {}
         imageReader = null
+        try {
+            previewSurface?.release()
+        } catch (_: Throwable) {}
+        previewSurface = null
     }
 
     override fun onRequestPermissionsResult(

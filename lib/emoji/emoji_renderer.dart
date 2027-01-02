@@ -59,9 +59,11 @@ class EmojiRenderer {
     String text, {
     TextStyle? style,
     double? emojiSize,
+    TextScaler? textScaler,
   }) {
     final tokens = parse(text);
-    final baseSize = emojiSize ?? ((style?.fontSize ?? 14.0) * 1.12);
+    final rawSize = emojiSize ?? ((style?.fontSize ?? 14.0) * 1.12);
+    final baseSize = textScaler != null ? textScaler.scale(rawSize) : rawSize;
 
     if (tokens.isEmpty) {
       return TextSpan(text: '', style: style);
@@ -84,13 +86,21 @@ class EmojiRenderer {
                 ? store.resolveEmojiKey(token.normalizedKey!)
                 : null);
 
+        final accessibleLabel = token.regionCode != null
+            ? (regions.lookup(token.regionCode!)?.zhCn ?? token.text)
+            : token.text;
+
         children.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 1.0),
               child: key != null
-                  ? EmojiGlyph(assetKey: key, size: baseSize)
+                  ? EmojiGlyph(
+                      assetKey: key,
+                      size: baseSize,
+                      semanticLabel: accessibleLabel,
+                    )
                   : EmojiPlaceholderWidget(
                       size: baseSize,
                       tooltip: token.normalizedKey ?? 'missing',
@@ -133,6 +143,7 @@ class EmojiText extends StatelessWidget {
         text,
         style: effectiveStyle,
         emojiSize: emojiSize,
+        textScaler: MediaQuery.textScalerOf(context),
       ),
       maxLines: maxLines,
       overflow: overflow,
@@ -148,10 +159,12 @@ class EmojiGlyph extends StatefulWidget {
     super.key,
     required this.assetKey,
     this.size = 18,
+    this.semanticLabel,
   });
 
   final String assetKey;
   final double size;
+  final String? semanticLabel;
 
   @override
   State<EmojiGlyph> createState() => _EmojiGlyphState();
@@ -160,6 +173,15 @@ class EmojiGlyph extends StatefulWidget {
 class _EmojiGlyphState extends State<EmojiGlyph> {
   ui.Image? _image;
   bool _failed = false;
+  String? _retainedKey;
+
+  void _releaseCurrent() {
+    final k = _retainedKey;
+    if (k != null) {
+      EmojiAssetStore.instance.releaseEmoji(k);
+      _retainedKey = null;
+    }
+  }
 
   @override
   void initState() {
@@ -171,8 +193,15 @@ class _EmojiGlyphState extends State<EmojiGlyph> {
   void didUpdateWidget(covariant EmojiGlyph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.assetKey != widget.assetKey) {
+      _releaseCurrent();
       _resolve();
     }
+  }
+
+  @override
+  void dispose() {
+    _releaseCurrent();
+    super.dispose();
   }
 
   void _resolve() {
@@ -188,6 +217,9 @@ class _EmojiGlyphState extends State<EmojiGlyph> {
 
     final peeked = store.peekEmojiImage(widget.assetKey);
     if (peeked != null) {
+      _releaseCurrent();
+      store.retainEmoji(widget.assetKey);
+      _retainedKey = widget.assetKey;
       _image = peeked;
       _failed = false;
       return;
@@ -198,6 +230,11 @@ class _EmojiGlyphState extends State<EmojiGlyph> {
     final key = widget.assetKey;
     store.loadEmojiImage(key).then((img) {
       if (!mounted || widget.assetKey != key) return;
+      if (img != null) {
+        _releaseCurrent();
+        store.retainEmoji(key);
+        _retainedKey = key;
+      }
       setState(() {
         _image = img;
         _failed = img == null;
@@ -214,16 +251,21 @@ class _EmojiGlyphState extends State<EmojiGlyph> {
     if (img == null) {
       return SizedBox(width: widget.size, height: widget.size);
     }
+    final raw = RawImage(
+      image: img,
+      width: widget.size,
+      height: widget.size,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+    );
+    final label = widget.semanticLabel;
+    if (label == null || label.isEmpty) {
+      return ExcludeSemantics(child: raw);
+    }
     return Semantics(
-      label: widget.assetKey,
+      label: label,
       image: true,
-      child: RawImage(
-        image: img,
-        width: widget.size,
-        height: widget.size,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-      ),
+      child: raw,
     );
   }
 }
@@ -253,7 +295,7 @@ class FlagIconWidget extends StatelessWidget {
     final store = EmojiAssetStore.instance;
     final upper = code.trim().toUpperCase();
     final isOffline = upper == 'OFFLINE';
-    final svgBytes = isOffline ? null : store.getFlagSvgBytes(code);
+    final loader = isOffline ? null : store.getFlagSvgLoader(code);
 
     Widget inner;
     if (isOffline) {
@@ -262,9 +304,9 @@ class FlagIconWidget extends StatelessWidget {
         alignment: Alignment.center,
         child: const Icon(Icons.wifi_off, size: 11, color: Color(0xFFE2E6EC)),
       );
-    } else if (svgBytes != null) {
-      inner = SvgPicture.memory(
-        svgBytes,
+    } else if (loader != null) {
+      inner = SvgPicture(
+        loader,
         width: width,
         height: height,
         fit: BoxFit.cover,

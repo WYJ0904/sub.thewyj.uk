@@ -518,7 +518,8 @@ void main() {
       }
       final section = find.byKey(const ValueKey('network-Fake-IP'));
       await t.ensureVisible(section);
-      await t.tap(section);
+      await t.pumpAndSettle();
+      await t.tap(find.descendant(of: section, matching: find.text('Fake-IP')));
       await t.pumpAndSettle();
       await click(t, '生存时间（秒）');
       await t.enterText(find.byType(TextField), '86401');

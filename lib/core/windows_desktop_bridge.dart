@@ -58,6 +58,10 @@ class WindowsDesktopBridge {
   Future<void> Function()? onRequestExit;
   Future<void> Function()? onCloseRequested;
   Future<void> Function()? onSessionEnding;
+  Future<void> Function()? onPowerSuspend;
+  Future<void> Function()? onPowerResume;
+  Future<void> Function()? onSessionLock;
+  Future<void> Function()? onSessionUnlock;
 
   bool get isSupported => !kIsWeb && Platform.isWindows;
 
@@ -97,8 +101,101 @@ class WindowsDesktopBridge {
         }
       case 'sessionEnding':
         await onSessionEnding?.call();
+      case 'powerSuspend':
+        await onPowerSuspend?.call();
+      case 'powerResume':
+        await onPowerResume?.call();
+      case 'sessionLock':
+        await onSessionLock?.call();
+      case 'sessionUnlock':
+        await onSessionUnlock?.call();
     }
     return null;
+  }
+
+  /// Queries native Windows launch arguments (e.g. `['--autostart']`).
+  /// Supports both `Map` (`{isAutostart: bool, args?: List}`) returned by
+  /// `flutter_window.cpp` and `List<String>` responses.
+  Future<List<String>> getLaunchArgs() async {
+    if (!isSupported) return const [];
+    try {
+      final raw = await channel.invokeMethod<dynamic>('getLaunchArgs');
+      if (raw is List) {
+        return [for (final item in raw) item.toString()];
+      }
+      if (raw is Map) {
+        final args = <String>[];
+        final rawArgs = raw['args'];
+        if (rawArgs is List) {
+          for (final item in rawArgs) {
+            args.add(item.toString());
+          }
+        }
+        if (raw['isAutostart'] == true && !args.contains('--autostart')) {
+          args.add('--autostart');
+        }
+        return args;
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Returns true when the current Windows process was launched via autostart.
+  Future<bool> getIsAutostart() async {
+    if (!isSupported) return false;
+    try {
+      final flag = await channel.invokeMethod<bool>('isAutostart');
+      if (flag != null) return flag;
+    } catch (_) {}
+    final args = await getLaunchArgs();
+    if (args.contains('--autostart')) return true;
+    try {
+      final state = await getDevicePrefState();
+      if (state?['isAutostart'] == true) return true;
+    } catch (_) {}
+    return Platform.executableArguments.contains('--autostart');
+  }
+
+  /// Hints the native runner to start hidden in tray (e.g. autostart + minimized).
+  Future<bool> setStartHidden(bool hidden) async {
+    if (!isSupported) return false;
+    if (hidden) {
+      try {
+        final ok = await channel.invokeMethod<bool>('confirmStartHidden');
+        return ok ?? false;
+      } catch (_) {
+        return false;
+      }
+    }
+    await showWindow();
+    return true;
+  }
+
+  /// Signals the native runner that Flutter's first frame is ready to present.
+  Future<bool> readyToShow() async {
+    if (!isSupported) return false;
+    try {
+      final ok = await channel.invokeMethod<bool>('readyToShow');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Applies immersive dark/light title bar chrome via native DWM attribute.
+  Future<bool> setDarkTitleBar(bool dark) async {
+    if (!isSupported) return false;
+    try {
+      final ok = await channel.invokeMethod<bool>(
+        'setDarkTitleBar',
+        {'dark': dark},
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> updateTray(WindowsTraySnapshot snapshot) async {

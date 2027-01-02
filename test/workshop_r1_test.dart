@@ -29,7 +29,10 @@ class _MemoryRecipes extends ProfileManager {
   @override
   RemoteSubStoreSettings remoteSubStore = const RemoteSubStoreSettings();
   @override
-  Future<void> updateRemoteSubStoreSettings(RemoteSubStoreSettings next) async {
+  Future<void> updateRemoteSubStoreSettings(
+    RemoteSubStoreSettings next, {
+    bool preserveExistingSealedToken = true,
+  }) async {
     if (failRemote) {
       workshopPersistenceState = const WorkshopPersistenceState(
         remoteSubStore: WorkshopPersistenceEntry(

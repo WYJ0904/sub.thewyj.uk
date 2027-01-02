@@ -208,6 +208,8 @@ class TrafficHistoryStore {
   final Map<String, _HourBucket> _buckets = {};
   bool _loaded = false;
   bool _dirty = false;
+  String _lastPruneHourKey = '';
+  int _tmpSeq = 0;
   Future<void> _saveQueue = Future<void>.value();
 
   bool get isLoaded => _loaded;
@@ -235,19 +237,24 @@ class TrafficHistoryStore {
     _loaded = true;
     final path = storageFilePath;
     if (path == null || path.isEmpty) return;
-    final file = File(path);
-    if (!await file.exists()) return;
-    try {
-      final loaded = await _loadBucketsOffThread(path);
-      if (loaded == null) return;
-      if (loaded.retentionDays != null && loaded.retentionDays! >= 1) {
-        retentionDays = loaded.retentionDays!.clamp(1, 365);
+    final candidates = [File(path), File('$path.previous')];
+    for (final file in candidates) {
+      if (!await file.exists()) continue;
+      try {
+        final loaded = await _loadBucketsOffThread(file.path);
+        if (loaded == null) continue;
+        if (loaded.retentionDays != null && loaded.retentionDays! >= 1) {
+          retentionDays = loaded.retentionDays!.clamp(1, 365);
+        }
+        _buckets
+          ..clear()
+          ..addAll(loaded.buckets);
+        pruneExpired();
+        return;
+      } catch (_) {
+        // Try `.previous` backup if primary history file is corrupted.
       }
-      _buckets
-        ..clear()
-        ..addAll(loaded.buckets);
-      pruneExpired();
-    } catch (_) {}
+    }
   }
 
   static Future<({int? retentionDays, Map<String, _HourBucket> buckets})?>
@@ -287,6 +294,10 @@ class TrafficHistoryStore {
   }) {
     if (deltaUp <= 0 && deltaDown <= 0) return;
     final key = formatHourKey(at);
+    if (key != _lastPruneHourKey) {
+      _lastPruneHourKey = key;
+      pruneExpired(now: at);
+    }
     final b = _buckets.putIfAbsent(key, () => _HourBucket(hourKey: key));
     b.upBytes += deltaUp;
     b.downBytes += deltaDown;
@@ -353,13 +364,15 @@ class TrafficHistoryStore {
   Future<void> save({bool force = false}) {
     final path = storageFilePath;
     if (path == null || path.isEmpty) return Future<void>.value();
+    pruneExpired();
     if (!_dirty && !force) return Future<void>.value();
     _dirty = false;
     final retention = retentionDays;
     final savedAt = DateTime.now().toIso8601String();
     // Shallow copy of sendable `_HourBucket` references (no deep `toJson()` on UI thread!).
     final bucketSnapshot = Map<String, _HourBucket>.from(_buckets);
-    final tmpPath = '$path.${pid}_${DateTime.now().microsecondsSinceEpoch}.tmp';
+    final tmpPath =
+        '$path.${pid}_${DateTime.now().microsecondsSinceEpoch}_${++_tmpSeq}.tmp';
     _saveQueue = _saveQueue.then((_) async {
       try {
         await _saveBucketsOffThread(
@@ -369,7 +382,10 @@ class TrafficHistoryStore {
           savedAt: savedAt,
           buckets: bucketSnapshot,
         );
-      } catch (_) {}
+      } catch (_) {
+        // Restore dirty flag so failed writes retry on the next tick/shutdown.
+        _dirty = true;
+      }
     });
     return _saveQueue;
   }
@@ -395,6 +411,18 @@ class TrafficHistoryStore {
       final tmp = File(tmpPath);
       try {
         await tmp.writeAsString(snapshot, flush: true);
+        if (await file.exists()) {
+          final prev = File('$path.previous');
+          final prevTmp = File('$tmpPath.prev');
+          try {
+            await prevTmp.writeAsBytes(await file.readAsBytes(), flush: true);
+            await prevTmp.rename(prev.path);
+          } catch (_) {
+            try {
+              if (await prevTmp.exists()) await prevTmp.delete();
+            } catch (_) {}
+          }
+        }
         await tmp.rename(path);
       } catch (_) {
         if (await tmp.exists()) await tmp.delete();
@@ -404,11 +432,14 @@ class TrafficHistoryStore {
   }
 
   /// Queries aggregated stats for [kind] (or [customStart]/[customEnd] when custom).
+  /// When [onlyDimension] is provided, only that dimension's ranking is
+  /// accumulated and sorted (avoiding wasted work on hidden tabs).
   TrafficStatsSummary query({
     required TrafficRangeKind kind,
     DateTime? customStart,
     DateTime? customEnd,
     DateTime? now,
+    TrafficDimension? onlyDimension,
   }) {
     final ref = (now ?? DateTime.now()).toLocal();
     final DateTime start;
@@ -434,8 +465,11 @@ class TrafficHistoryStore {
 
     var totalUp = 0;
     var totalDown = 0;
+    final targetDims = onlyDimension == null
+        ? TrafficDimension.values
+        : [onlyDimension];
     final byDim = <TrafficDimension, Map<String, TrafficBytes>>{
-      for (final d in TrafficDimension.values) d: {},
+      for (final d in targetDims) d: {},
     };
     final useHourly = kind == TrafficRangeKind.today ||
         end.difference(start).inDays <= 2;
@@ -453,11 +487,16 @@ class TrafficHistoryStore {
       if (dt == null || dt.isBefore(start) || dt.isAfter(end)) continue;
       totalUp += b.upBytes;
       totalDown += b.downBytes;
-      merge(byDim[TrafficDimension.app]!, b.byApp);
-      merge(byDim[TrafficDimension.domain]!, b.byDomain);
-      merge(byDim[TrafficDimension.node]!, b.byNode);
-      merge(byDim[TrafficDimension.policy]!, b.byPolicy);
-      merge(byDim[TrafficDimension.protocol]!, b.byProtocol);
+      for (final d in targetDims) {
+        final src = switch (d) {
+          TrafficDimension.app => b.byApp,
+          TrafficDimension.domain => b.byDomain,
+          TrafficDimension.node => b.byNode,
+          TrafficDimension.policy => b.byPolicy,
+          TrafficDimension.protocol => b.byProtocol,
+        };
+        merge(byDim[d]!, src);
+      }
       final tk = useHourly ? b.hourKey : b.hourKey.substring(0, 10);
       final prev = trendMap[tk] ?? const TrafficBytes();
       trendMap[tk] = prev.add(b.upBytes, b.downBytes);
@@ -501,7 +540,7 @@ class TrafficHistoryStore {
 
     final grandTotal = totalUp + totalDown;
     final rankings = <TrafficDimension, List<TrafficRankItem>>{};
-    for (final d in TrafficDimension.values) {
+    for (final d in targetDims) {
       final list = [
         for (final e in byDim[d]!.entries)
           TrafficRankItem(
@@ -673,10 +712,22 @@ class TrafficTelemetryController extends ChangeNotifier {
     _counterResetCount++;
   }
 
+  /// Resets the polling sample clock (e.g. after system sleep/wake) so the
+  /// next tick computes instantaneous rates from a clean interval without
+  /// discarding accumulated session or history byte totals.
+  void resetSampleClock() {
+    _lastPollAt = null;
+    _currentTraffic = CoreTraffic.zero;
+    _telemetryVersion++;
+    _notify();
+  }
+
   /// Ingests one real polling snapshot from Mihomo core.
   ///
   /// - Correctly detects counter resets / core restarts (`next < prev`) and
   ///   rebases WITHOUT losing accumulated bytes or recording negative deltas.
+  /// - Detects negative clock jumps or sleep gaps (>30s), zeroing instantaneous
+  ///   rates on the wake tick without losing byte totals.
   /// - Computes exact per-connection upload/download rates and deltas.
   /// - Attributes unattributed remainder (`coreTotalDelta - sum(connDeltas)`)
   ///   explicitly to `未知*` so totals always reconcile honestly.
@@ -690,9 +741,13 @@ class TrafficTelemetryController extends ChangeNotifier {
     DateTime? now,
   }) {
     final ts = now ?? DateTime.now();
-    final elapsedSec = _lastPollAt == null
+    final rawDiffMs =
+        _lastPollAt == null ? 1000 : ts.difference(_lastPollAt!).inMilliseconds;
+    final clockJumpOrSleep = _lastPollAt != null &&
+        (rawDiffMs < 0 || rawDiffMs > 30000);
+    final elapsedSec = clockJumpOrSleep
         ? 1.0
-        : (ts.difference(_lastPollAt!).inMilliseconds / 1000.0).clamp(0.1, 60.0);
+        : (rawDiffMs / 1000.0).clamp(0.1, 30.0);
     _lastPollAt = ts;
 
     // 1. Handle total counter delta & reset/restart detection.
@@ -718,9 +773,12 @@ class TrafficTelemetryController extends ChangeNotifier {
     _sessionDownBytes += coreDeltaDown;
 
     // 2. Update live rates & 60s history chart ring.
-    _currentTraffic = current;
+    _currentTraffic = clockJumpOrSleep ? CoreTraffic.zero : current;
     _memory = memory;
-    _pushRate(current.down / 1024.0, current.up / 1024.0);
+    _pushRate(
+      clockJumpOrSleep ? 0.0 : current.down / 1024.0,
+      clockJumpOrSleep ? 0.0 : current.up / 1024.0,
+    );
 
     // 3. Reconcile active vs closed connections & per-connection deltas.
     final seenIds = <String>{};
@@ -764,8 +822,8 @@ class TrafficTelemetryController extends ChangeNotifier {
       nextActive[id] = TrackedConnection(
         item: conn,
         isActive: true,
-        upSpeedBps: dUp / elapsedSec,
-        downSpeedBps: dDown / elapsedSec,
+        upSpeedBps: clockJumpOrSleep ? 0.0 : dUp / elapsedSec,
+        downSpeedBps: clockJumpOrSleep ? 0.0 : dDown / elapsedSec,
         firstSeen: existing?.firstSeen ?? conn.startTime ?? ts,
         lastSeen: ts,
       );

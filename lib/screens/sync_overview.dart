@@ -333,11 +333,15 @@ class _SyncOverviewState extends State<SyncOverview> {
                   Icon(Icons.schedule, size: 20, color: c.inkMuted),
                   const SizedBox(width: 12),
                   Expanded(child: Text(t('本次解锁期间', 'While unlocked'))),
+                  const SizedBox(width: 8),
                   Flexible(
                     child: Text(interval(every), textAlign: TextAlign.end),
                   ),
-                  const SizedBox(width: 6),
-                  const Icon(Icons.unfold_more, size: 17),
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: Icon(Icons.unfold_more, size: 17, color: c.inkMuted),
+                  ),
                 ],
               ),
             ),

@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../widgets/context_help.dart';
 import '../core/subscription_models.dart';
 import '../core/backend_state.dart';
 import '../emoji/emoji.dart';
@@ -409,14 +408,28 @@ class _SubscriptionsListState extends State<SubscriptionsList> {
                                     Icon(icon, size: 20, color: c.inkMuted),
                                     const SizedBox(width: 12),
                                     Expanded(
-                                      child: HelpLabel(
-                                        title,
-                                        tab == 3 ? detail : '',
-                                        style: TextStyle(
-                                          color: c.ink,
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 15,
-                                        ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            title,
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              color: blocked
+                                                  ? c.inkMuted
+                                                  : c.ink,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            detail,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: c.inkMuted,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                     if (tab == 3 && widget.recipeCount > 0)

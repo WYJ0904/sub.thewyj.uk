@@ -29,7 +29,9 @@ object MeridianUpdateBridge {
         val pm = context.packageManager
         val pkgInfo = getInstalledPackageInfo(pm, context.packageName)
         val versionCode = extractVersionCode(pkgInfo)
-        val certSha = extractPrimaryCertSha256(pkgInfo)
+        val certSet = extractCertSha256Set(pkgInfo)
+        val certSha = certSet.firstOrNull().orEmpty()
+        val updatesDir = File(context.noBackupFilesDir, "updates").apply { mkdirs() }
         return mapOf(
             "packageName" to context.packageName,
             "versionName" to (pkgInfo.versionName ?: ""),
@@ -37,6 +39,7 @@ object MeridianUpdateBridge {
             "sdkInt" to Build.VERSION.SDK_INT,
             "abis" to Build.SUPPORTED_ABIS.toList(),
             "signingCertSha256" to certSha,
+            "noBackupUpdatesDir" to updatesDir.absolutePath,
         )
     }
 
@@ -84,7 +87,7 @@ object MeridianUpdateBridge {
 
             val pm = context.packageManager
             val installedInfo = getInstalledPackageInfo(pm, context.packageName)
-            val installedCertSha = extractPrimaryCertSha256(installedInfo)
+            val installedCertSet = extractCertSha256Set(installedInfo)
             val targetPkg = expectedPackageName.ifBlank { context.packageName }
 
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -120,20 +123,27 @@ object MeridianUpdateBridge {
                 )
             }
 
-            val archiveCertSha = extractPrimaryCertSha256(archiveInfo)
-            val requiredCert = expectedCertSha256.trim().lowercase().ifEmpty { installedCertSha }
-            if (archiveCertSha.isEmpty() || requiredCert.isEmpty() || archiveCertSha != requiredCert) {
+            val archiveCertSet = extractCertSha256Set(archiveInfo)
+            if (archiveCertSet.isEmpty() || installedCertSet.isEmpty()) {
                 return fail(
                     "apkSignatureMismatch",
-                    "APK 签名证书与当前正式发行签名不一致，已拒绝安装",
+                    "APK 缺少有效签名证书，已拒绝安装",
                 )
             }
-            if (installedCertSha.isNotEmpty() && archiveCertSha != installedCertSha) {
+            if (archiveCertSet != installedCertSet) {
                 return fail(
                     "apkSignatureMismatch",
-                    "APK 签名证书与已安装应用不一致，无法覆盖升级",
+                    "APK 签名证书集合与已安装应用不一致，无法覆盖升级",
                 )
             }
+            val requiredCert = expectedCertSha256.trim().lowercase()
+            if (requiredCert.isNotEmpty() && (archiveCertSet.size != 1 || archiveCertSet.first() != requiredCert)) {
+                return fail(
+                    "apkSignatureMismatch",
+                    "APK 签名证书与预期发行签名不一致，已拒绝安装",
+                )
+            }
+            val archiveCertSha = archiveCertSet.first()
 
             if (expectedArch.isNotBlank() && !apkSupportsAbi(apkFile, expectedArch)) {
                 return fail(
@@ -156,14 +166,17 @@ object MeridianUpdateBridge {
         }
     }
 
-    fun installApk(context: Context, apkPath: String): Map<String, Any?> {
+    fun installApk(
+        context: Context,
+        apkPath: String,
+        expectedSha256: String = "",
+    ): Map<String, Any?> {
         return try {
             if (!canRequestPackageInstalls(context)) {
                 return fail("permissionDenied", "缺少“安装未知应用”权限")
             }
             val installedInfo = getInstalledPackageInfo(context.packageManager, context.packageName)
             val installedVersionCode = extractVersionCode(installedInfo)
-            val installedCertSha = extractPrimaryCertSha256(installedInfo)
             val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull {
                 it == "arm64-v8a" || it == "x86_64"
             } ?: Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
@@ -173,7 +186,7 @@ object MeridianUpdateBridge {
                 apkPath = apkPath,
                 expectedPackageName = context.packageName,
                 minVersionCode = installedVersionCode + 1,
-                expectedCertSha256 = installedCertSha,
+                expectedCertSha256 = "",
                 expectedArch = primaryAbi,
             )
             if (recheck["ok"] != true) {
@@ -181,6 +194,14 @@ object MeridianUpdateBridge {
             }
 
             val apkFile = File(apkPath).canonicalFile
+            val normalizedExpectedSha = expectedSha256.trim().lowercase()
+            if (normalizedExpectedSha.isNotEmpty()) {
+                val actualSha = computeFileSha256(apkFile)
+                if (actualSha != normalizedExpectedSha) {
+                    return fail("hashMismatch", "安装包 SHA-256 复核失败，文件可能已被篡改")
+                }
+            }
+
             val uri = UpdateApkProvider.uriFor(context.packageName, apkFile)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, MIME_APK)
@@ -198,24 +219,37 @@ object MeridianUpdateBridge {
         }
     }
 
+    private fun computeFileSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(16384)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     private fun apkSupportsAbi(apkFile: File, expectedArch: String): Boolean {
         return try {
             ZipFile(apkFile).use { zip ->
-                val prefix = "lib/${expectedArch.lowercase()}/"
+                val requiredCoreEntry = "lib/${expectedArch.lowercase()}/libclash.so"
                 var hasAnyNative = false
-                var hasExpected = false
+                var hasRequiredCore = false
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
-                    val name = entries.nextElement().name
+                    val name = entries.nextElement().name.lowercase()
                     if (name.startsWith("lib/") && name.endsWith(".so")) {
                         hasAnyNative = true
-                        if (name.lowercase().startsWith(prefix)) {
-                            hasExpected = true
+                        if (name == requiredCoreEntry) {
+                            hasRequiredCore = true
                             break
                         }
                     }
                 }
-                !hasAnyNative || hasExpected
+                hasAnyNative && hasRequiredCore
             }
         } catch (_: Throwable) {
             false
@@ -246,25 +280,23 @@ object MeridianUpdateBridge {
         }
     }
 
-    private fun extractPrimaryCertSha256(info: PackageInfo): String {
-        val sig: Signature? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = info.signingInfo
-            if (signingInfo != null) {
-                if (signingInfo.hasMultipleSigners()) {
-                    signingInfo.apkContentsSigners?.firstOrNull()
-                } else {
-                    signingInfo.signingCertificateHistory?.lastOrNull()
-                }
+    private fun extractCertSha256Set(info: PackageInfo): Set<String> {
+        val sigs: List<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners?.toList().orEmpty()
             } else {
-                null
+                listOfNotNull(signingInfo.signingCertificateHistory?.lastOrNull())
             }
         } else {
             @Suppress("DEPRECATION")
-            info.signatures?.firstOrNull()
+            info.signatures?.toList().orEmpty()
         }
-        if (sig == null) return ""
-        val digest = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
+        if (sigs.isEmpty()) return emptySet()
+        return sigs.mapTo(sortedSetOf()) { sig ->
+            val digest = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray())
+            digest.joinToString("") { "%02x".format(it) }
+        }
     }
 
     private fun fail(code: String, message: String): Map<String, Any?> = mapOf(

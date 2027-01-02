@@ -1,15 +1,17 @@
 import 'package:flutter/foundation.dart' show LicenseEntry, LicenseRegistry;
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_version.dart';
 import '../task13/bridge.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/app_update_prompt.dart';
 import '../widgets/common_ui.dart';
 import '../widgets/home_controls.dart';
 import '../widgets/meridian_logo.dart';
 import '../widgets/preference_rows.dart';
 
-const meridianVersion = '1.0.1+20001';
+const meridianVersion = kMeridianVersion;
 const _assets = {
   'Twemoji · CC BY 4.0': 'TWEMOJI-LICENSE-GRAPHICS-CC-BY-4.0.txt',
   'Twemoji · MIT': 'TWEMOJI-LICENSE-MIT.txt',
@@ -56,12 +58,10 @@ class MeridianAboutPage extends StatelessWidget {
       bool packages = false,
     }) => InkWell(
       key: ValueKey('about-$key'),
-      hoverColor: Colors.transparent,
       borderRadius: BorderRadius.circular(6),
       onTap: () => showMeridianModal<void>(
         context: context,
         maxWidth: packages ? 680 : 570,
-        reducedMotion: MediaQuery.disableAnimationsOf(context),
         builder: (ctx) => ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: packages ? double.infinity : 410,
@@ -80,10 +80,8 @@ class MeridianAboutPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: body),
-                  if (!packages) ...[
-                    const SizedBox(height: 3),
-                    Text(subtitle, style: muted),
-                  ],
+                  const SizedBox(height: 3),
+                  Text(subtitle, style: muted),
                 ],
               ),
             ),
@@ -131,6 +129,39 @@ class MeridianAboutPage extends StatelessWidget {
         info(t('开发者', 'Developer'), 'TheWYJ'),
         info(t('Android 包名', 'Android package'), 'sub.thewyj.uk.meridian'),
         info(t('项目许可证', 'Project license'), 'GPL-3.0'),
+        if (hub.state.appUpdateService != null)
+          InkWell(
+            key: const ValueKey('about-check-update'),
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => AppUpdateHost.check(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 3),
+              child: Row(
+                children: [
+                  Icon(Icons.system_update_outlined, size: 20, color: c.inkMuted),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t('检查更新', 'Check for updates'), style: body),
+                        const SizedBox(height: 3),
+                        Text(
+                          t(
+                            '检查 GitHub 发布并校验签名清单',
+                            'Check GitHub releases with signed manifest verification',
+                          ),
+                          style: muted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Icon(Icons.chevron_right, size: 18, color: c.inkMuted),
+                ],
+              ),
+            ),
+          ),
         const SizedBox(height: 6),
         PreferenceSection(t('上游项目与组件', 'Upstream projects and components')),
         info(t('应用架构', 'App framework'), 'FlClash v0.9.5  ·  GPL-3.0'),
@@ -246,12 +277,17 @@ class _NoticesState extends State<_Notices> {
       ),
     );
     const loading = Center(child: CircularProgressIndicator());
-    return PopScope(
-      canPop: current == null,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped && current != null) back();
+    return CallbackShortcuts(
+      bindings: {
+        if (current != null)
+          const SingleActivator(LogicalKeyboardKey.escape): back,
       },
-      child: Material(
+      child: PopScope(
+        canPop: current == null,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped && current != null) back();
+        },
+        child: Material(
         color: Colors.transparent,
         child: Column(
           children: [
@@ -375,6 +411,7 @@ class _NoticesState extends State<_Notices> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

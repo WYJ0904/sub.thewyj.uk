@@ -107,6 +107,8 @@ class _WorkshopFormState extends State<_WorkshopForm> {
   var selectedType = SubStoreOperatorType.filterUseless;
   bool exclude = false;
   late bool enabled = pm.remoteSubStore.enabled;
+  bool _showSecret = false;
+  bool _tokenEdited = false;
   String error = '';
   @override
   void initState() {
@@ -137,20 +139,24 @@ class _WorkshopFormState extends State<_WorkshopForm> {
         }
         Navigator.pop(context, text);
       case _Mode.remote:
+        final uri = Uri.tryParse(text);
+        final isLoopback = uri != null &&
+            const {'127.0.0.1', 'localhost', '::1'}.contains(uri.host);
         if (enabled &&
-            (Uri.tryParse(text)?.host.isNotEmpty != true ||
-                !const {
-                  'https',
-                  'http',
-                }.contains(Uri.tryParse(text)?.scheme))) {
-          return invalid('请填写有效的服务地址。');
+            (uri == null ||
+                uri.host.isEmpty ||
+                (uri.scheme != 'https' &&
+                    !(uri.scheme == 'http' && isLoopback)))) {
+          return invalid('远端服务需使用 HTTPS 地址（仅本机回环地址允许 HTTP）。');
         }
         Navigator.pop(
           context,
           pm.remoteSubStore.copyWith(
             enabled: enabled,
             baseUrl: text,
-            apiToken: p2Ctrl.text.trim(),
+            apiToken: _tokenEdited
+                ? p2Ctrl.text.trim()
+                : pm.remoteSubStore.apiToken,
           ),
         );
       case _Mode.source:
@@ -240,15 +246,28 @@ class _WorkshopFormState extends State<_WorkshopForm> {
         controller: ctl,
         key: ValueKey(label),
         maxLines: lines,
-        obscureText: secret,
+        obscureText: secret && !_showSecret,
         autocorrect: false,
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
+        onChanged: secret ? (_) => _tokenEdited = true : null,
         style: TextStyle(fontSize: 14, color: c.ink),
         decoration: InputDecoration(
           labelText: label,
           filled: true,
           fillColor: c.surfaceSubtle,
+          suffixIcon: secret
+              ? IconButton(
+                  tooltip: _showSecret ? '隐藏' : '显示',
+                  onPressed: () => setState(() => _showSecret = !_showSecret),
+                  icon: Icon(
+                    _showSecret
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 18,
+                  ),
+                )
+              : null,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(7),
             borderSide: BorderSide.none,

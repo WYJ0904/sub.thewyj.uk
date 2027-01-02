@@ -184,8 +184,8 @@ func handleStartTun(callbacks TunCallbacks, fd int, stack, address, dns, options
 	tunLock.Lock()
 	defer tunLock.Unlock()
 	stopTunLocked()
-	if fd == 0 {
-		logError("startTun was handed no tun descriptor")
+	if fd <= 0 {
+		logError("startTun was handed no valid tun descriptor: %d", fd)
 		return false
 	}
 	tunHandler = &TunHandler{
@@ -338,9 +338,6 @@ func deliverEvent(data []byte) {
 func StopTun() {
 	defer recoverExport("stopTun")
 	handleStopTun()
-	if isRunning.Load() {
-		handleStopListener()
-	}
 }
 
 func StartListener() {

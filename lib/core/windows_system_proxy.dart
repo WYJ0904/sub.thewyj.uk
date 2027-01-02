@@ -43,18 +43,55 @@ class WinInetSnapshot {
     return '直连（未启用）';
   }
 
-  /// Extracts port when [proxyServer] is strictly `127.0.0.1:<port>` or
-  /// `localhost:<port>`.
+  /// Extracts port when [proxyServer] is strictly `127.0.0.1:<port>`,
+  /// `localhost:<port>`, or multi-protocol `http=127.0.0.1:7890;https=...;socks=...`.
   int? get localManualPort {
-    final s = proxyServer.trim().toLowerCase();
-    for (final prefix in const ['127.0.0.1:', 'localhost:', 'http://127.0.0.1:']) {
-      if (s.startsWith(prefix)) {
-        final rest = s.substring(prefix.length);
-        final port = int.tryParse(rest);
-        if (port != null && port > 0 && port <= 65535) return port;
+    final raw = proxyServer.trim().toLowerCase();
+    if (raw.isEmpty) return null;
+    int? parseEndpoint(String ep) {
+      var s = ep.trim();
+      final eqIdx = s.indexOf('=');
+      if (eqIdx > 0) {
+        s = s.substring(eqIdx + 1).trim();
       }
+      for (final prefix in const [
+        'http://127.0.0.1:',
+        'https://127.0.0.1:',
+        'socks://127.0.0.1:',
+        'socks5://127.0.0.1:',
+        '127.0.0.1:',
+        'http://localhost:',
+        'https://localhost:',
+        'socks://localhost:',
+        'socks5://localhost:',
+        'localhost:',
+      ]) {
+        if (s.startsWith(prefix)) {
+          final rest = s.substring(prefix.length);
+          final port = int.tryParse(rest);
+          if (port != null && port > 0 && port <= 65535) return port;
+        }
+      }
+      return null;
     }
-    return null;
+
+    if (!raw.contains(';')) {
+      return parseEndpoint(raw);
+    }
+    int? httpPort;
+    int? fallbackPort;
+    for (final part in raw.split(';')) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      final port = parseEndpoint(trimmed);
+      if (port == null) continue;
+      if (trimmed.startsWith('http=')) {
+        httpPort = port;
+        break;
+      }
+      fallbackPort ??= port;
+    }
+    return httpPort ?? fallbackPort;
   }
 
   Map<String, dynamic> toJson() => {
@@ -181,6 +218,8 @@ class ProxyRecoveryRecord {
     required this.appliedPort,
     this.appliedPacUrl = '',
     required this.appliedAtIso,
+    this.appliedProcessCreationTime = 0,
+    this.appliedProcessExePath = '',
   });
 
   final WinInetSnapshot originalSnapshot;
@@ -189,6 +228,8 @@ class ProxyRecoveryRecord {
   final int appliedPort;
   final String appliedPacUrl;
   final String appliedAtIso;
+  final int appliedProcessCreationTime;
+  final String appliedProcessExePath;
 
   Map<String, dynamic> toJson() => {
     'originalSnapshot': originalSnapshot.toJson(),
@@ -197,6 +238,10 @@ class ProxyRecoveryRecord {
     'appliedPort': appliedPort,
     'appliedPacUrl': appliedPacUrl,
     'appliedAtIso': appliedAtIso,
+    if (appliedProcessCreationTime > 0)
+      'appliedProcessCreationTime': appliedProcessCreationTime,
+    if (appliedProcessExePath.isNotEmpty)
+      'appliedProcessExePath': appliedProcessExePath,
   };
 
   factory ProxyRecoveryRecord.fromJson(Map<String, dynamic> json) =>
@@ -211,6 +256,9 @@ class ProxyRecoveryRecord {
         appliedPort: (json['appliedPort'] as num?)?.toInt() ?? 0,
         appliedPacUrl: (json['appliedPacUrl'] as String?) ?? '',
         appliedAtIso: (json['appliedAtIso'] as String?) ?? '',
+        appliedProcessCreationTime:
+            (json['appliedProcessCreationTime'] as num?)?.toInt() ?? 0,
+        appliedProcessExePath: (json['appliedProcessExePath'] as String?) ?? '',
       );
 }
 
@@ -352,6 +400,16 @@ abstract interface class AsyncWinInetAdapter {
   Future<bool> isPidAliveAsync(int pid);
 }
 
+/// Optional interface for PID-reuse-safe process identity verification
+/// without breaking `implements WinInetAdapter` test stubs.
+abstract interface class ProcessIdentityWinInetAdapter {
+  Future<({bool alive, int creationTime, String exePath})>
+  inspectProcessIdentityAsync(int pid);
+  ({bool alive, int creationTime, String exePath}) inspectProcessIdentity(
+    int pid,
+  );
+}
+
 /// Abstract OS WinINet & process inspection adapter for safe unit testing.
 abstract interface class WinInetAdapter {
   bool get isSupported;
@@ -436,19 +494,25 @@ class LocalPacServer {
       _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       unawaited(
         _server!.forEach((req) async {
-          if (req.uri.path == WinInetBypassHelper.pacPath) {
-            req.response.statusCode = HttpStatus.ok;
-            req.response.headers.set(
-              HttpHeaders.contentTypeHeader,
-              'application/x-ns-proxy-autoconfig; charset=utf-8',
-            );
-            req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
-            req.response.write(_script);
-          } else {
-            req.response.statusCode = HttpStatus.notFound;
+          try {
+            if (req.uri.path == WinInetBypassHelper.pacPath) {
+              req.response.statusCode = HttpStatus.ok;
+              req.response.headers.set(
+                HttpHeaders.contentTypeHeader,
+                'application/x-ns-proxy-autoconfig; charset=utf-8',
+              );
+              req.response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+              req.response.write(_script);
+            } else {
+              req.response.statusCode = HttpStatus.notFound;
+            }
+            await req.response.close();
+          } catch (_) {
+            try {
+              await req.response.close();
+            } catch (_) {}
           }
-          await req.response.close();
-        }),
+        }).catchError((Object _) {}),
       );
     }
     return url;
@@ -508,6 +572,9 @@ class WindowsSystemProxyManager extends ChangeNotifier {
   bool _appliedByUs = false;
   bool get appliedByUs => _appliedByUs;
 
+  SystemProxyMode? _appliedMode;
+  SystemProxyMode? get appliedMode => _appliedMode;
+
   WinInetSnapshot? _preTakeoverSnapshot;
 
   int _appliedPort = 0;
@@ -526,6 +593,7 @@ class WindowsSystemProxyManager extends ChangeNotifier {
   String get lastMessage => _lastMessage;
 
   bool _disposed = false;
+  Future<void> _opMutex = Future<void>.value();
   Future<ProxyConflictReport>? _refreshInFlight;
   int _refreshInFlightPort = -1;
   DateTime? _lastRefreshAt;
@@ -533,6 +601,18 @@ class WindowsSystemProxyManager extends ChangeNotifier {
   final Set<Timer> _activeTimeoutTimers = {};
   static const Duration _refreshCacheTtl = Duration(milliseconds: 1500);
   static const Duration _winInetTimeout = Duration(seconds: 6);
+
+  Future<T> _runSerialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opMutex = _opMutex.catchError((_) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   Future<T> _withCancellableTimeout<T>(Future<T> future, Duration timeout) {
     final completer = Completer<T>();
@@ -566,7 +646,7 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     final warnings = _conflictReport?.warnings.join('|') ?? '';
     return '${_liveSnapshot.flags}|${_liveSnapshot.proxyServer}|'
         '${_liveSnapshot.proxyOverride}|${_liveSnapshot.autoConfigUrl}|'
-        '${_liveSnapshot.readSucceeded}|${_mode.name}|$_appliedByUs|'
+        '${_liveSnapshot.readSucceeded}|${_mode.name}|${_appliedMode?.name ?? ""}|$_appliedByUs|'
         '$_appliedPort|$_appliedPacUrl|${_conflictReport?.hasConflict}|'
         '$warnings|${_pendingRecoveryRecord?.appliedByPid}|$_lastError|'
         '$_lastMessage';
@@ -662,10 +742,10 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     }
 
     final owned = _appliedByUs &&
-        ((_mode == SystemProxyMode.manual &&
+        ((_appliedMode == SystemProxyMode.manual &&
                 _liveSnapshot.isManualEnabled &&
                 _liveSnapshot.localManualPort == _appliedPort) ||
-            (_mode == SystemProxyMode.pac &&
+            (_appliedMode == SystemProxyMode.pac &&
                 _liveSnapshot.isPacEnabled &&
                 _liveSnapshot.autoConfigUrl == _appliedPacUrl));
 
@@ -696,19 +776,10 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       _pendingRecoveryRecord = null;
       return;
     }
-    // Only offer recovery if previous process is dead AND live WinINet still
-    // matches what our previous crashed instance wrote.
-    final prevAlive = rec.appliedByPid > 0 &&
-        (_adapter is AsyncWinInetAdapter
-            ? await (_adapter as AsyncWinInetAdapter).isPidAliveAsync(rec.appliedByPid)
-            : _adapter.isPidAlive(rec.appliedByPid));
-    final matchesLive = (rec.appliedMode == SystemProxyMode.manual &&
-            _liveSnapshot.isManualEnabled &&
-            _liveSnapshot.localManualPort == rec.appliedPort) ||
-        (rec.appliedMode == SystemProxyMode.pac &&
-            _liveSnapshot.isPacEnabled &&
-            rec.appliedPacUrl.isNotEmpty &&
-            _liveSnapshot.autoConfigUrl == rec.appliedPacUrl);
+    // Only offer recovery if previous process is dead (accounting for PID reuse)
+    // AND live WinINet still matches what our previous crashed instance wrote.
+    final prevAlive = await _isRecordProcessAlive(rec);
+    final matchesLive = _recordMatchesSnapshot(rec, _liveSnapshot);
     if (!prevAlive && matchesLive) {
       _pendingRecoveryRecord = rec;
     } else if (!prevAlive && !matchesLive) {
@@ -718,8 +789,49 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     }
   }
 
+  bool _recordMatchesSnapshot(ProxyRecoveryRecord rec, WinInetSnapshot snap) {
+    return (rec.appliedMode == SystemProxyMode.manual &&
+            snap.isManualEnabled &&
+            snap.localManualPort == rec.appliedPort) ||
+        (rec.appliedMode == SystemProxyMode.pac &&
+            snap.isPacEnabled &&
+            rec.appliedPacUrl.isNotEmpty &&
+            snap.autoConfigUrl == rec.appliedPacUrl);
+  }
+
+  Future<bool> _isRecordProcessAlive(ProxyRecoveryRecord rec) async {
+    if (rec.appliedByPid <= 0) return false;
+    final adapter = _adapter;
+    if (adapter is ProcessIdentityWinInetAdapter) {
+      final idAdapter = adapter as ProcessIdentityWinInetAdapter;
+      final info = adapter is AsyncWinInetAdapter
+          ? await idAdapter.inspectProcessIdentityAsync(rec.appliedByPid)
+          : idAdapter.inspectProcessIdentity(rec.appliedByPid);
+      if (!info.alive) return false;
+      // Guard against Windows PID reuse: if journal recorded creation time or
+      // exe path and the live process differs, the original process is dead!
+      if (rec.appliedProcessCreationTime > 0 &&
+          info.creationTime > 0 &&
+          info.creationTime != rec.appliedProcessCreationTime) {
+        return false;
+      }
+      if (rec.appliedProcessExePath.isNotEmpty &&
+          info.exePath.isNotEmpty &&
+          info.exePath.toLowerCase() != rec.appliedProcessExePath.toLowerCase()) {
+        return false;
+      }
+      return true;
+    }
+    return adapter is AsyncWinInetAdapter
+        ? await (adapter as AsyncWinInetAdapter).isPidAliveAsync(rec.appliedByPid)
+        : adapter.isPidAlive(rec.appliedByPid);
+  }
+
   /// Restores the original snapshot saved before a previous crashed run.
-  Future<({bool success, String message})> recoverFromAbnormalExit() async {
+  Future<({bool success, String message})> recoverFromAbnormalExit() =>
+      _runSerialized(_doRecoverFromAbnormalExit);
+
+  Future<({bool success, String message})> _doRecoverFromAbnormalExit() async {
     final rec = _pendingRecoveryRecord;
     if (rec == null) {
       return (success: false, message: '未发现需要恢复的异常退出记录');
@@ -727,11 +839,19 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     final adapter = _adapter;
     final asyncAdapter =
         adapter is AsyncWinInetAdapter ? adapter as AsyncWinInetAdapter : null;
-    final ok = asyncAdapter != null
-        ? await asyncAdapter.applySnapshotAsync(rec.originalSnapshot).timeout(_winInetTimeout)
-        : adapter.applySnapshot(rec.originalSnapshot);
-    await _journal.clear();
-    _pendingRecoveryRecord = null;
+    bool ok;
+    try {
+      ok = asyncAdapter != null
+          ? await asyncAdapter
+              .applySnapshotAsync(rec.originalSnapshot)
+              .timeout(_winInetTimeout)
+          : adapter.applySnapshot(rec.originalSnapshot);
+    } on TimeoutException {
+      // Preserve journal until a follow-up query confirms OS state.
+      _lastError = '恢复异常退出前的系统代理超时，已保留恢复记录';
+      _safeNotify();
+      return (success: false, message: _lastError);
+    }
     _liveSnapshot = asyncAdapter != null
         ? await asyncAdapter.queryCurrentProxyAsync().timeout(_winInetTimeout)
         : adapter.queryCurrentProxy();
@@ -740,6 +860,8 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       _safeNotify();
       return (success: false, message: _lastError);
     }
+    await _journal.clear();
+    _pendingRecoveryRecord = null;
     _lastError = '';
     _lastMessage = '已从异常退出记录恢复原始系统代理状态';
     _safeNotify();
@@ -769,18 +891,88 @@ class WindowsSystemProxyManager extends ChangeNotifier {
   }
 
   void setCustomPacScript(String script) {
+    final changed = _customPacScript != script;
     _customPacScript = script;
     if (_pacServer.isRunning) {
       _pacServer.updateScript(script);
+      if (changed && _appliedByUs && _appliedMode == SystemProxyMode.pac) {
+        final nextUrl = _pacServer.url;
+        unawaited(_reapplyPacUrl(nextUrl));
+      }
     }
     _safeNotify();
+  }
+
+  Future<void> _reapplyPacUrl(String nextUrl) => _runSerialized(() async {
+        if (!_appliedByUs || _appliedMode != SystemProxyMode.pac || _disposed) {
+          return;
+        }
+        final adapter = _adapter;
+        final asyncAdapter = adapter is AsyncWinInetAdapter
+            ? adapter as AsyncWinInetAdapter
+            : null;
+        try {
+          final ok = asyncAdapter != null
+              ? await asyncAdapter
+                  .applyPacProxyAsync(pacUrl: nextUrl)
+                  .timeout(_winInetTimeout)
+              : adapter.applyPacProxy(pacUrl: nextUrl);
+          if (ok) {
+            _appliedPacUrl = nextUrl;
+            final original = _preTakeoverSnapshot ?? _liveSnapshot;
+            final selfIdentity = await _captureSelfIdentity();
+            await _journal.write(
+              ProxyRecoveryRecord(
+                originalSnapshot: original,
+                appliedByPid: _selfPid,
+                appliedMode: SystemProxyMode.pac,
+                appliedPort: _appliedPort,
+                appliedPacUrl: nextUrl,
+                appliedAtIso: DateTime.now().toIso8601String(),
+                appliedProcessCreationTime: selfIdentity.creationTime,
+                appliedProcessExePath: selfIdentity.exePath,
+              ),
+            );
+            _safeNotify();
+          }
+        } catch (_) {}
+      });
+
+  Future<({int creationTime, String exePath})> _captureSelfIdentity() async {
+    final adapter = _adapter;
+    if (adapter is ProcessIdentityWinInetAdapter) {
+      final idAdapter = adapter as ProcessIdentityWinInetAdapter;
+      final info = adapter is AsyncWinInetAdapter
+          ? await idAdapter.inspectProcessIdentityAsync(_selfPid)
+          : idAdapter.inspectProcessIdentity(_selfPid);
+      return (creationTime: info.creationTime, exePath: info.exePath);
+    }
+    return (creationTime: 0, exePath: '');
   }
 
   /// Enables system proxy with strict conflict protection:
   /// - Refuses to overwrite another running proxy unless [allowOverrideExisting]
   ///   is explicitly true (default false!).
+  /// - Fails closed when live WinINet settings cannot be read.
+  /// - Preserves pre-crash `originalSnapshot` when re-enabling over a matching
+  ///   stale crash journal.
   /// - Persists the pre-takeover WinINet snapshot BEFORE touching WinINet.
   Future<({bool success, String message})> enable({
+    required int port,
+    required bool coreRunning,
+    int? ownCorePid,
+    bool allowOverrideExisting = false,
+  }) =>
+      _runSerialized(
+        () => _doEnable(
+          port: port,
+          coreRunning: coreRunning,
+          ownCorePid: ownCorePid,
+          allowOverrideExisting: allowOverrideExisting,
+        ),
+      );
+
+  Future<({bool success, String message})> _doEnable({
     required int port,
     required bool coreRunning,
     int? ownCorePid,
@@ -797,7 +989,16 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       return (success: false, message: _lastError);
     }
 
-    final report = await refreshStatus(targetPort: port, ownCorePid: ownCorePid);
+    final report = await refreshStatus(
+      targetPort: port,
+      ownCorePid: ownCorePid,
+      force: true,
+    );
+    if (!_liveSnapshot.readSucceeded) {
+      _lastError = '无法读取当前 Windows 系统代理状态，已拒绝修改（fail closed）';
+      _safeNotify();
+      return (success: false, message: _lastError);
+    }
     if (report.portOccupiedByOther) {
       _lastError = '端口 $port 已被其他进程占用，已拒绝擅自接管';
       _safeNotify();
@@ -809,11 +1010,18 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       return (success: false, message: _lastError);
     }
 
+    // Inherit true pre-crash snapshot if re-enabling over a matching stale journal.
+    final pendingRec = _pendingRecoveryRecord;
+    final inheritsStaleJournal = !_appliedByUs &&
+        pendingRec != null &&
+        _recordMatchesSnapshot(pendingRec, _liveSnapshot);
     final original = _appliedByUs
         ? (_preTakeoverSnapshot ?? _liveSnapshot)
-        : _liveSnapshot;
+        : (inheritsStaleJournal ? pendingRec.originalSnapshot : _liveSnapshot);
+
+    final targetMode = _mode;
     String pacUrl = '';
-    if (_mode == SystemProxyMode.pac) {
+    if (targetMode == SystemProxyMode.pac) {
       final script = _customPacScript.trim().isNotEmpty
           ? _customPacScript
           : WinInetBypassHelper.defaultPacScript(
@@ -823,19 +1031,24 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       pacUrl = await _pacServer.start(script);
     }
 
+    final selfIdentity = await _captureSelfIdentity();
     try {
       await _journal.write(
         ProxyRecoveryRecord(
           originalSnapshot: original,
           appliedByPid: _selfPid,
-          appliedMode: _mode,
+          appliedMode: targetMode,
           appliedPort: port,
           appliedPacUrl: pacUrl,
           appliedAtIso: DateTime.now().toIso8601String(),
+          appliedProcessCreationTime: selfIdentity.creationTime,
+          appliedProcessExePath: selfIdentity.exePath,
         ),
       );
     } catch (_) {
-      await _pacServer.stop();
+      if (!_appliedByUs || _appliedMode != SystemProxyMode.pac) {
+        await _pacServer.stop();
+      }
       rethrow;
     }
 
@@ -843,29 +1056,41 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     final asyncAdapter =
         adapter is AsyncWinInetAdapter ? adapter as AsyncWinInetAdapter : null;
     final bypass = WinInetBypassHelper.normalizeBypassList(_bypassDomains);
-    final ok = _mode == SystemProxyMode.manual
-        ? (asyncAdapter != null
-            ? await asyncAdapter
-                .applyManualProxyAsync(
+    bool ok;
+    try {
+      ok = targetMode == SystemProxyMode.manual
+          ? (asyncAdapter != null
+              ? await asyncAdapter
+                  .applyManualProxyAsync(
+                    host: '127.0.0.1',
+                    port: port,
+                    bypassList: bypass,
+                  )
+                  .timeout(_winInetTimeout)
+              : adapter.applyManualProxy(
                   host: '127.0.0.1',
                   port: port,
                   bypassList: bypass,
-                )
-                .timeout(_winInetTimeout)
-            : adapter.applyManualProxy(
-                host: '127.0.0.1',
-                port: port,
-                bypassList: bypass,
-              ))
-        : (asyncAdapter != null
-            ? await asyncAdapter
-                .applyPacProxyAsync(pacUrl: pacUrl)
-                .timeout(_winInetTimeout)
-            : adapter.applyPacProxy(pacUrl: pacUrl));
+                ))
+          : (asyncAdapter != null
+              ? await asyncAdapter
+                  .applyPacProxyAsync(pacUrl: pacUrl)
+                  .timeout(_winInetTimeout)
+              : adapter.applyPacProxy(pacUrl: pacUrl));
+    } on TimeoutException {
+      // Preserve journal until follow-up query confirms OS state.
+      _lastError = '写入 Windows WinINet 系统代理超时，已保留恢复记录';
+      _safeNotify();
+      return (success: false, message: _lastError);
+    }
 
     if (!ok) {
-      await _pacServer.stop();
-      await _journal.clear();
+      if (!_appliedByUs || _appliedMode != SystemProxyMode.pac) {
+        await _pacServer.stop();
+      }
+      if (!inheritsStaleJournal && !_appliedByUs) {
+        await _journal.clear();
+      }
       _lastError = '写入 Windows WinINet 系统代理失败';
       _liveSnapshot = asyncAdapter != null
           ? await asyncAdapter.queryCurrentProxyAsync().timeout(_winInetTimeout)
@@ -874,12 +1099,17 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       return (success: false, message: _lastError);
     }
 
+    if (targetMode == SystemProxyMode.manual && _pacServer.isRunning) {
+      await _pacServer.stop();
+    }
     _preTakeoverSnapshot = original;
+    _pendingRecoveryRecord = null;
     _appliedByUs = true;
+    _appliedMode = targetMode;
     _appliedPort = port;
     _appliedPacUrl = pacUrl;
     _lastError = '';
-    _lastMessage = _mode == SystemProxyMode.manual
+    _lastMessage = targetMode == SystemProxyMode.manual
         ? '已开启系统代理：127.0.0.1:$port'
         : '已开启 PAC 系统代理：$pacUrl';
     await refreshStatus(targetPort: port, ownCorePid: ownCorePid, force: true);
@@ -889,6 +1119,19 @@ class WindowsSystemProxyManager extends ChangeNotifier {
   /// Disables ONLY the proxy applied by this run and restores the exact
   /// pre-takeover WinINet snapshot (never wiping another app's proxy).
   Future<({bool success, String message})> disableAndRestore({
+    int? targetPort,
+    int? ownCorePid,
+    bool forceClearIfDirect = false,
+  }) =>
+      _runSerialized(
+        () => _doDisableAndRestore(
+          targetPort: targetPort,
+          ownCorePid: ownCorePid,
+          forceClearIfDirect: forceClearIfDirect,
+        ),
+      );
+
+  Future<({bool success, String message})> _doDisableAndRestore({
     int? targetPort,
     int? ownCorePid,
     bool forceClearIfDirect = false,
@@ -915,21 +1158,24 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       return (success: true, message: '本次运行未接管系统代理，已保持系统原状');
     }
 
-    // Re-verify live WinINet ownership before restoring so we never overwrite
-    // a third-party proxy (e.g., Clash Party) that took over after us.
+    // Re-verify live WinINet ownership using IMMUTABLE `_appliedMode` (never
+    // mutable UI `_mode`) so toggling Manual<->PAC before exit never strands OS proxy.
+    final prevPort = _appliedPort;
+    final effectiveMode = _appliedMode ?? _mode;
     final current = asyncAdapter != null
         ? await asyncAdapter.queryCurrentProxyAsync().timeout(_winInetTimeout)
         : adapter.queryCurrentProxy();
     final stillOwned =
-        (_mode == SystemProxyMode.manual &&
+        (effectiveMode == SystemProxyMode.manual &&
             current.isManualEnabled &&
-            current.localManualPort == _appliedPort) ||
-        (_mode == SystemProxyMode.pac &&
+            current.localManualPort == prevPort) ||
+        (effectiveMode == SystemProxyMode.pac &&
             current.isPacEnabled &&
             current.autoConfigUrl == _appliedPacUrl);
     if (!stillOwned) {
       await _pacServer.stop();
       _appliedByUs = false;
+      _appliedMode = null;
       _appliedPort = 0;
       _appliedPacUrl = '';
       _preTakeoverSnapshot = null;
@@ -938,7 +1184,7 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       _lastError = '';
       _lastMessage = '检测到系统代理已由其他程序修改，已放弃覆盖并清除接管记录';
       await refreshStatus(
-        targetPort: targetPort ?? _appliedPort,
+        targetPort: targetPort ?? prevPort,
         ownCorePid: ownCorePid,
         force: true,
       );
@@ -946,21 +1192,30 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     }
 
     final snapshotToRestore = _preTakeoverSnapshot;
-    final ok = snapshotToRestore != null
-        ? (asyncAdapter != null
-            ? await asyncAdapter
-                .applySnapshotAsync(snapshotToRestore)
-                .timeout(_winInetTimeout)
-            : adapter.applySnapshot(snapshotToRestore))
-        : (asyncAdapter != null
-            ? await asyncAdapter.disableProxyAsync().timeout(_winInetTimeout)
-            : adapter.disableProxy());
+    bool ok;
+    try {
+      ok = snapshotToRestore != null
+          ? (asyncAdapter != null
+              ? await asyncAdapter
+                  .applySnapshotAsync(snapshotToRestore)
+                  .timeout(_winInetTimeout)
+              : adapter.applySnapshot(snapshotToRestore))
+          : (asyncAdapter != null
+              ? await asyncAdapter.disableProxyAsync().timeout(_winInetTimeout)
+              : adapter.disableProxy());
+    } on TimeoutException {
+      // Keep journal & ownership state intact until a follow-up check confirms OS state.
+      _lastError = '恢复原始系统代理设置超时，已保留恢复记录';
+      _safeNotify();
+      return (success: false, message: _lastError);
+    }
 
     if (ok) {
       // Stop local PAC server only after WinINet restore succeeds so we never
       // leave the OS pointing at a dead PAC URL.
       await _pacServer.stop();
       _appliedByUs = false;
+      _appliedMode = null;
       _appliedPort = 0;
       _appliedPacUrl = '';
       _preTakeoverSnapshot = null;
@@ -971,7 +1226,7 @@ class WindowsSystemProxyManager extends ChangeNotifier {
       _lastError = '恢复原始系统代理设置失败，请检查系统网络设置';
     }
     await refreshStatus(
-      targetPort: targetPort ?? _appliedPort,
+      targetPort: targetPort ?? prevPort,
       ownCorePid: ownCorePid,
       force: true,
     );
@@ -983,7 +1238,7 @@ class WindowsSystemProxyManager extends ChangeNotifier {
     if (_appliedByUs) {
       await disableAndRestore();
     } else {
-      await _pacServer.stop();
+      await _runSerialized(() => _pacServer.stop());
     }
   }
 
@@ -1135,13 +1390,43 @@ typedef _GetExitCodeProcessDart = int Function(
   Pointer<Uint32> lpExitCode,
 );
 
-class NativeWinInetAdapter implements WinInetAdapter, AsyncWinInetAdapter {
+typedef _GetProcessTimesCNative = Int32 Function(
+  Pointer<Void> hProcess,
+  Pointer<Uint64> lpCreationTime,
+  Pointer<Uint64> lpExitTime,
+  Pointer<Uint64> lpKernelTime,
+  Pointer<Uint64> lpUserTime,
+);
+typedef _GetProcessTimesDart = int Function(
+  Pointer<Void> hProcess,
+  Pointer<Uint64> lpCreationTime,
+  Pointer<Uint64> lpExitTime,
+  Pointer<Uint64> lpKernelTime,
+  Pointer<Uint64> lpUserTime,
+);
+
+/// Shared competing proxy process tokens used by both WinINet and TUN checks.
+const List<String> kCompetingProxyProcessTokens = [
+  'clash',
+  'mihomo',
+  'flclash',
+  'v2ray',
+  'sing-box',
+  'xray',
+  'verge',
+  'nekoray',
+  'nekobox',
+];
+
+class NativeWinInetAdapter
+    implements WinInetAdapter, AsyncWinInetAdapter, ProcessIdentityWinInetAdapter {
   NativeWinInetAdapter();
 
   static const int _internetOptionRefresh = 37;
   static const int _internetOptionSettingsChanged = 39;
   static const int _internetOptionPerConnectionOption = 75;
   static const int _perConnFlags = 1;
+  static const int _perConnFlagsUi = 10;
   static const int _perConnProxyServer = 2;
   static const int _perConnProxyBypass = 3;
   static const int _perConnAutoConfigUrl = 4;
@@ -1166,6 +1451,7 @@ class NativeWinInetAdapter implements WinInetAdapter, AsyncWinInetAdapter {
   _CloseHandleDart? _closeHandle;
   _QueryFullProcessImageNameWDart? _queryFullProcessImageName;
   _GetExitCodeProcessDart? _getExitCodeProcess;
+  _GetProcessTimesDart? _getProcessTimes;
 
   bool _initialized = false;
 
@@ -1200,6 +1486,10 @@ class NativeWinInetAdapter implements WinInetAdapter, AsyncWinInetAdapter {
         .lookupFunction<_GetExitCodeProcessCNative, _GetExitCodeProcessDart>(
           'GetExitCodeProcess',
         );
+    _getProcessTimes = _kernel32!
+        .lookupFunction<_GetProcessTimesCNative, _GetProcessTimesDart>(
+          'GetProcessTimes',
+        );
   }
 
   @override
@@ -1232,13 +1522,7 @@ class NativeWinInetAdapter implements WinInetAdapter, AsyncWinInetAdapter {
           targetOwners.add(l);
         }
         final lower = l.processName.toLowerCase();
-        if (lower.contains('clash') ||
-            lower.contains('mihomo') ||
-            lower.contains('v2ray') ||
-            lower.contains('sing-box') ||
-            lower.contains('xray') ||
-            lower.contains('verge') ||
-            lower.contains('nekoray')) {
+        if (kCompetingProxyProcessTokens.any(lower.contains)) {
           otherProcs.add('${l.processName} (PID ${l.pid}, :${l.port})');
         }
       }
@@ -1304,6 +1588,73 @@ class NativeWinInetAdapter implements WinInetAdapter, AsyncWinInetAdapter {
   }
 
   @override
+  Future<({bool alive, int creationTime, String exePath})>
+  inspectProcessIdentityAsync(int pidValue) {
+    if (!Platform.isWindows || pidValue <= 0) {
+      return Future.value((alive: false, creationTime: 0, exePath: ''));
+    }
+    return Isolate.run(
+      () => NativeWinInetAdapter().inspectProcessIdentity(pidValue),
+    );
+  }
+
+  @override
+  ({bool alive, int creationTime, String exePath}) inspectProcessIdentity(
+    int pidValue,
+  ) {
+    if (!Platform.isWindows || pidValue <= 0) {
+      return (alive: false, creationTime: 0, exePath: '');
+    }
+    _ensureInit();
+    final handle = _openProcess!(_processQueryLimitedInfo, 0, pidValue);
+    if (handle == nullptr) {
+      return (alive: false, creationTime: 0, exePath: '');
+    }
+    final codePtr = calloc<Uint32>();
+    final createPtr = calloc<Uint64>();
+    final exitPtr = calloc<Uint64>();
+    final kernelPtr = calloc<Uint64>();
+    final userPtr = calloc<Uint64>();
+    final buf = calloc<Uint16>(1024);
+    final size = calloc<Uint32>();
+    try {
+      final alive =
+          _getExitCodeProcess!(handle, codePtr) != 0 &&
+          codePtr.value == _stillActive;
+      final creationTime = _getProcessTimes!(
+                handle,
+                createPtr,
+                exitPtr,
+                kernelPtr,
+                userPtr,
+              ) !=
+              0
+          ? createPtr.value
+          : 0;
+      size.value = 1024;
+      final exePath = _queryFullProcessImageName!(
+                handle,
+                0,
+                buf.cast<Utf16>(),
+                size,
+              ) !=
+              0
+          ? buf.cast<Utf16>().toDartString(length: size.value)
+          : '';
+      return (alive: alive, creationTime: creationTime, exePath: exePath);
+    } finally {
+      calloc.free(codePtr);
+      calloc.free(createPtr);
+      calloc.free(exitPtr);
+      calloc.free(kernelPtr);
+      calloc.free(userPtr);
+      calloc.free(buf);
+      calloc.free(size);
+      _closeHandle!(handle);
+    }
+  }
+
+  @override
   WinInetSnapshot queryCurrentProxy() {
     if (!Platform.isWindows) {
       return const WinInetSnapshot(
@@ -1312,62 +1663,70 @@ class NativeWinInetAdapter implements WinInetAdapter, AsyncWinInetAdapter {
       );
     }
     _ensureInit();
-    final options = calloc<_InternetPerConnOptionW>(4);
-    final list = calloc<_InternetPerConnOptionListW>();
-    final sizePtr = calloc<Uint32>();
-    try {
-      options[0].dwOption = _perConnFlags;
-      options[1].dwOption = _perConnProxyServer;
-      options[2].dwOption = _perConnProxyBypass;
-      options[3].dwOption = _perConnAutoConfigUrl;
+    WinInetSnapshot? queryWithFlagsOption(int flagsOption) {
+      final options = calloc<_InternetPerConnOptionW>(4);
+      final list = calloc<_InternetPerConnOptionListW>();
+      final sizePtr = calloc<Uint32>();
+      try {
+        options[0].dwOption = flagsOption;
+        options[1].dwOption = _perConnProxyServer;
+        options[2].dwOption = _perConnProxyBypass;
+        options[3].dwOption = _perConnAutoConfigUrl;
 
-      list.ref
-        ..dwSize = sizeOf<_InternetPerConnOptionListW>()
-        ..pszConnection = nullptr
-        ..dwOptionCount = 4
-        ..dwOptionError = 0
-        ..pOptions = options;
-      sizePtr.value = sizeOf<_InternetPerConnOptionListW>();
+        list.ref
+          ..dwSize = sizeOf<_InternetPerConnOptionListW>()
+          ..pszConnection = nullptr
+          ..dwOptionCount = 4
+          ..dwOptionError = 0
+          ..pOptions = options;
+        sizePtr.value = sizeOf<_InternetPerConnOptionListW>();
 
-      final ok = _internetQueryOption!(
-        nullptr,
-        _internetOptionPerConnectionOption,
-        list.cast<Void>(),
-        sizePtr,
-      );
-      if (ok == 0) {
-        return const WinInetSnapshot(
-          readSucceeded: false,
-          errorMessage: 'InternetQueryOptionW 读取失败',
+        final ok = _internetQueryOption!(
+          nullptr,
+          _internetOptionPerConnectionOption,
+          list.cast<Void>(),
+          sizePtr,
         );
-      }
+        if (ok == 0) return null;
 
-      String takeStr(int bits) {
-        if (bits == 0) return '';
-        final ptr = Pointer<Utf16>.fromAddress(bits);
-        try {
-          return ptr.toDartString();
-        } finally {
-          _globalFree!(ptr.cast<Void>());
+        String takeStr(int bits) {
+          if (bits == 0) return '';
+          final ptr = Pointer<Utf16>.fromAddress(bits);
+          try {
+            return ptr.toDartString();
+          } finally {
+            _globalFree!(ptr.cast<Void>());
+          }
         }
-      }
 
-      return WinInetSnapshot(
-        flags: options[0].valueBits & 0xFFFFFFFF,
-        proxyServer: takeStr(options[1].valueBits),
-        proxyOverride: takeStr(options[2].valueBits),
-        autoConfigUrl: takeStr(options[3].valueBits),
-        readSucceeded: true,
-      );
+        return WinInetSnapshot(
+          flags: options[0].valueBits & 0xFFFFFFFF,
+          proxyServer: takeStr(options[1].valueBits),
+          proxyOverride: takeStr(options[2].valueBits),
+          autoConfigUrl: takeStr(options[3].valueBits),
+          readSucceeded: true,
+        );
+      } finally {
+        calloc.free(options);
+        calloc.free(list);
+        calloc.free(sizePtr);
+      }
+    }
+
+    try {
+      // Query INTERNET_PER_CONN_FLAGS_UI (10) first to preserve WPAD AUTO_DETECT;
+      // fall back to INTERNET_PER_CONN_FLAGS (1) on older WinINet stacks.
+      return queryWithFlagsOption(_perConnFlagsUi) ??
+          queryWithFlagsOption(_perConnFlags) ??
+          const WinInetSnapshot(
+            readSucceeded: false,
+            errorMessage: 'InternetQueryOptionW 读取失败',
+          );
     } catch (e) {
       return WinInetSnapshot(
         readSucceeded: false,
         errorMessage: e.toString(),
       );
-    } finally {
-      calloc.free(options);
-      calloc.free(list);
-      calloc.free(sizePtr);
     }
   }
 

@@ -3,6 +3,9 @@
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
+#include <algorithm>
+#include <cwchar>
+
 #include "resource.h"
 
 namespace {
@@ -16,7 +19,8 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
-constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr int kMinWindowWidthLogical = 720;
+constexpr int kMinWindowHeightLogical = 520;
 
 /// Registry key for app theme preference.
 ///
@@ -90,7 +94,7 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
   if (!class_registered_) {
     WNDCLASS window_class{};
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    window_class.lpszClassName = kWindowClassName;
+    window_class.lpszClassName = Win32Window::kWindowClassName;
     window_class.style = CS_HREDRAW | CS_VREDRAW;
     window_class.cbClsExtra = 0;
     window_class.cbWndExtra = 0;
@@ -103,11 +107,11 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     RegisterClass(&window_class);
     class_registered_ = true;
   }
-  return kWindowClassName;
+  return Win32Window::kWindowClassName;
 }
 
 void WindowClassRegistrar::UnregisterWindowClass() {
-  UnregisterClass(kWindowClassName, nullptr);
+  UnregisterClass(Win32Window::kWindowClassName, nullptr);
   class_registered_ = false;
 }
 
@@ -132,13 +136,48 @@ bool Win32Window::Create(const std::wstring& title,
                               static_cast<LONG>(origin.y)};
   HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  if (dpi == 0) {
+    dpi = 96;
+  }
   double scale_factor = dpi / 96.0;
 
+  int window_w = Scale(static_cast<int>(size.width), scale_factor);
+  int window_h = Scale(static_cast<int>(size.height), scale_factor);
+  int window_x = origin.x;
+  int window_y = origin.y;
+
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  if (GetMonitorInfoW(monitor, &mi)) {
+    const int work_w = mi.rcWork.right - mi.rcWork.left;
+    const int work_h = mi.rcWork.bottom - mi.rcWork.top;
+    if (work_w > 0 && work_h > 0) {
+      const int max_w = std::min(work_w, static_cast<int>(work_w * 0.92));
+      const int max_h = std::min(work_h, static_cast<int>(work_h * 0.92));
+      window_w = std::min(window_w, max_w > 0 ? max_w : work_w);
+      window_h = std::min(window_h, max_h > 0 ? max_h : work_h);
+    }
+    if (mi.rcWork.left == 0 && mi.rcWork.top == 0 && origin.x >= 0 &&
+        origin.y >= 0) {
+      window_x = Scale(origin.x, scale_factor);
+      window_y = Scale(origin.y, scale_factor);
+    }
+    if (window_x + window_w > mi.rcWork.right) {
+      window_x = mi.rcWork.right - window_w;
+    }
+    if (window_y + window_h > mi.rcWork.bottom) {
+      window_y = mi.rcWork.bottom - window_h;
+    }
+    window_x = std::max<int>(window_x, mi.rcWork.left);
+    window_y = std::max<int>(window_y, mi.rcWork.top);
+  } else {
+    window_x = Scale(origin.x, scale_factor);
+    window_y = Scale(origin.y, scale_factor);
+  }
+
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
-      nullptr, nullptr, GetModuleHandle(nullptr), this);
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW, window_x, window_y,
+      window_w, window_h, nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {
     return false;
@@ -188,13 +227,69 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
 
     case WM_DPICHANGED: {
-      auto newRectSize = reinterpret_cast<RECT*>(lparam);
-      LONG newWidth = newRectSize->right - newRectSize->left;
-      LONG newHeight = newRectSize->bottom - newRectSize->top;
+      RECT newRect = *reinterpret_cast<const RECT*>(lparam);
+      HMONITOR dest_monitor =
+          MonitorFromRect(&newRect, MONITOR_DEFAULTTONEAREST);
+      MONITORINFO mi{};
+      mi.cbSize = sizeof(mi);
+      if (dest_monitor && GetMonitorInfoW(dest_monitor, &mi)) {
+        const LONG work_w = mi.rcWork.right - mi.rcWork.left;
+        const LONG work_h = mi.rcWork.bottom - mi.rcWork.top;
+        LONG newWidth = newRect.right - newRect.left;
+        LONG newHeight = newRect.bottom - newRect.top;
+        if (work_w > 0 && newWidth > work_w) {
+          newWidth = work_w;
+        }
+        if (work_h > 0 && newHeight > work_h) {
+          newHeight = work_h;
+        }
+        LONG newLeft = newRect.left;
+        LONG newTop = newRect.top;
+        if (newLeft + newWidth > mi.rcWork.right) {
+          newLeft = mi.rcWork.right - newWidth;
+        }
+        if (newTop + newHeight > mi.rcWork.bottom) {
+          newTop = mi.rcWork.bottom - newHeight;
+        }
+        newLeft = std::max(newLeft, mi.rcWork.left);
+        newTop = std::max(newTop, mi.rcWork.top);
+        newRect.left = newLeft;
+        newRect.top = newTop;
+        newRect.right = newLeft + newWidth;
+        newRect.bottom = newTop + newHeight;
+      }
 
-      SetWindowPos(hwnd, nullptr, newRectSize->left, newRectSize->top, newWidth,
-                   newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+      SetWindowPos(hwnd, nullptr, newRect.left, newRect.top,
+                   newRect.right - newRect.left, newRect.bottom - newRect.top,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
 
+      return 0;
+    }
+
+    case WM_GETMINMAXINFO: {
+      auto* mmi = reinterpret_cast<MINMAXINFO*>(lparam);
+      HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+      UINT dpi = monitor ? FlutterDesktopGetDpiForMonitor(monitor) : 96;
+      if (dpi == 0) {
+        dpi = 96;
+      }
+      const double scale = dpi / 96.0;
+      LONG min_w = static_cast<LONG>(Scale(kMinWindowWidthLogical, scale));
+      LONG min_h = static_cast<LONG>(Scale(kMinWindowHeightLogical, scale));
+      MONITORINFO mi{};
+      mi.cbSize = sizeof(mi);
+      if (monitor && GetMonitorInfoW(monitor, &mi)) {
+        const LONG work_w = mi.rcWork.right - mi.rcWork.left;
+        const LONG work_h = mi.rcWork.bottom - mi.rcWork.top;
+        if (work_w > 0 && min_w > work_w) {
+          min_w = work_w;
+        }
+        if (work_h > 0 && min_h > work_h) {
+          min_h = work_h;
+        }
+      }
+      mmi->ptMinTrackSize.x = min_w;
+      mmi->ptMinTrackSize.y = min_h;
       return 0;
     }
     case WM_SIZE: {
@@ -216,6 +311,15 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
+
+    case WM_SETTINGCHANGE:
+      if (lparam != 0 &&
+          _wcsicmp(reinterpret_cast<const wchar_t*>(lparam),
+                   L"ImmersiveColorSet") == 0) {
+        UpdateTheme(hwnd);
+        return 0;
+      }
+      break;
   }
 
   return DefWindowProc(window_handle_, message, wparam, lparam);
@@ -263,6 +367,13 @@ void Win32Window::SetQuitOnClose(bool quit_on_close) {
   quit_on_close_ = quit_on_close;
 }
 
+void Win32Window::SetDarkTitleBar(std::optional<bool> dark_mode) {
+  dark_mode_override_ = dark_mode;
+  if (window_handle_) {
+    UpdateTheme(window_handle_);
+  }
+}
+
 bool Win32Window::OnCreate() {
   // No-op; provided for subclasses.
   return true;
@@ -273,7 +384,15 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
-  DWORD light_mode;
+  Win32Window* self = GetThisFromHandle(window);
+  if (self && self->dark_mode_override_.has_value()) {
+    BOOL enable_dark_mode = self->dark_mode_override_.value() ? TRUE : FALSE;
+    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &enable_dark_mode, sizeof(enable_dark_mode));
+    return;
+  }
+
+  DWORD light_mode = 1;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
                                kGetPreferredBrightnessRegValue,

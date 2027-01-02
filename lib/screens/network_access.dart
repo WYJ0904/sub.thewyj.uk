@@ -75,9 +75,10 @@ extension _AccessLayout on _RealNetworkScreenState {
               child: AnimatedContainer(
                 duration: MeridianMotion.duration(context),
                 curve: MeridianMotion.curve,
-                height: 44,
+                constraints: const BoxConstraints(minHeight: 44),
                 padding: EdgeInsets.symmetric(
                   horizontal: widget.isDesktopLayout ? 14 : 10,
+                  vertical: 6,
                 ),
                 decoration: BoxDecoration(
                   color: _tab == t ? c.surfaceRaised : Colors.transparent,
@@ -177,7 +178,6 @@ extension _AccessLayout on _RealNetworkScreenState {
           expanded: open,
           child: InkWell(
             key: ValueKey('network-$title'),
-            hoverColor: help.isEmpty ? null : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
             onTap: () => renderChange(() {
               if (!_openSections.add(title)) _openSections.remove(title);
@@ -720,7 +720,10 @@ extension _AccessLayout on _RealNetworkScreenState {
             : switch (s.androidVpnStateLabel) {
                 'starting' => '正在建立 VPN 连接',
                 'stopping' => '正在断开 VPN',
-                'error' => 'VPN 未能启动，请检查系统授权。',
+                'error' =>
+                  core.androidVpnError.isNotEmpty
+                      ? core.androidVpnError
+                      : 'VPN 未能启动，请检查系统授权。',
                 _ =>
                   s.androidVpnRunning
                       ? '已连接 · ${core.androidNetworkLabel}'

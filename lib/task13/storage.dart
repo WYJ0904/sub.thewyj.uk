@@ -98,6 +98,10 @@ class AtomicFile {
         continue;
       } on TypeError {
         continue;
+      } on ArgumentError {
+        continue;
+      } on FileSystemException {
+        continue;
       }
     }
     throw const FormatException('文件与恢复副本均不可用');
@@ -118,12 +122,25 @@ class AtomicFile {
     }
   }
 
-  void write(List<int> b, {void Function()? beforeCommit}) {
+  void write(
+    List<int> b, {
+    void Function()? beforeCommit,
+    bool Function(Uint8List)? isValidExisting,
+  }) {
     check(b.length <= maxBytes);
     file.parent.createSync(recursive: true);
     if (file.existsSync()) {
-      check(file.lengthSync() <= maxBytes);
-      _swap(previous, file.readAsBytesSync());
+      final len = file.lengthSync();
+      if (len > 0 && len <= maxBytes) {
+        try {
+          final existingBytes = file.readAsBytesSync();
+          if (isValidExisting == null || isValidExisting(existingBytes)) {
+            _swap(previous, existingBytes);
+          }
+        } catch (_) {
+          // Do not overwrite last-known-good .previous with unreadable primary.
+        }
+      }
     }
     beforeCommit?.call();
     _swap(file, b);
@@ -172,38 +189,78 @@ class Preferences {
   Object? operator [](String key) => shared[key] ?? device[key];
 
   void load({Json legacy = const {}}) {
-    final raw = store.exists
+    final needsNormalize = !store.exists;
+    var loadedVersion = 2;
+    final Json nextData = store.exists
         ? store.read((b) {
             final m = decode(b);
+            final Json raw;
             if (m.containsKey('payload')) {
               check(m['hash'] == digest(m['payload']));
-              return m['payload'] as Json;
+              raw = m['payload'] as Json;
+            } else {
+              check((m['version'] ?? 1) == 1);
+              raw = m;
             }
-            check((m['version'] ?? 1) == 1);
-            return m;
+            check([null, 1, 2].contains(raw['version']));
+            loadedVersion = (raw['version'] as int?) ?? 1;
+            final normalized = <String, dynamic>{
+              ...raw,
+              'version': 2,
+              'shared': <String, dynamic>{
+                for (final e in sharedOptions.entries) e.key: e.value.first,
+                'testTimeout': 5000,
+                'concurrency': 8,
+                ...allowed(raw, sharedOptions),
+                ...?raw['shared'] as Json?,
+              },
+              platform: <String, dynamic>{
+                'mode': android ? 'simple' : 'pro',
+                'historyLimit': 30,
+                if (raw['version'] != 2 &&
+                    ['simple', 'pro'].contains(raw['ui_mode']))
+                  'mode': raw['ui_mode'],
+                ...?raw[platform] as Json?,
+              },
+            };
+            check(
+              allowed(normalized['shared'], sharedOptions).length ==
+                      sharedOptions.length &&
+                  allowed(normalized[platform], deviceOptions)['mode'] != null,
+            );
+            return normalized;
           })
-        : legacy;
-    check([null, 1, 2].contains(raw['version']));
-    _data = {
-      ...raw,
-      'version': 2,
-      'shared': <String, dynamic>{
-        for (final e in sharedOptions.entries) e.key: e.value.first,
-        'testTimeout': 5000,
-        'concurrency': 8,
-        ...allowed(raw, sharedOptions),
-        ...?raw['shared'] as Json?,
-      },
-      platform: <String, dynamic>{
-        'mode': android ? 'simple' : 'pro',
-        'historyLimit': 30,
-        if (raw['version'] != 2 && ['simple', 'pro'].contains(raw['ui_mode']))
-          'mode': raw['ui_mode'],
-        ...?raw[platform] as Json?,
-      },
-    };
-    check(shared.length == sharedOptions.length && device['mode'] != null);
-    if (!store.exists || raw['version'] != 2) update({});
+        : () {
+            check([null, 1, 2].contains(legacy['version']));
+            loadedVersion = (legacy['version'] as int?) ?? 1;
+            final normalized = <String, dynamic>{
+              ...legacy,
+              'version': 2,
+              'shared': <String, dynamic>{
+                for (final e in sharedOptions.entries) e.key: e.value.first,
+                'testTimeout': 5000,
+                'concurrency': 8,
+                ...allowed(legacy, sharedOptions),
+                ...?legacy['shared'] as Json?,
+              },
+              platform: <String, dynamic>{
+                'mode': android ? 'simple' : 'pro',
+                'historyLimit': 30,
+                if (legacy['version'] != 2 &&
+                    ['simple', 'pro'].contains(legacy['ui_mode']))
+                  'mode': legacy['ui_mode'],
+                ...?legacy[platform] as Json?,
+              },
+            };
+            check(
+              allowed(normalized['shared'], sharedOptions).length ==
+                      sharedOptions.length &&
+                  allowed(normalized[platform], deviceOptions)['mode'] != null,
+            );
+            return normalized;
+          }();
+    _data = nextData;
+    if (needsNormalize || loadedVersion != 2) update({});
   }
 
   void update(Json changes) {
@@ -217,16 +274,38 @@ class Preferences {
     };
     store.write(
       utf8.encode(jsonEncode({'payload': next, 'hash': digest(next)})),
+      isValidExisting: (bytes) {
+        try {
+          final m = decode(bytes);
+          if (m.containsKey('payload')) {
+            return m['hash'] == digest(m['payload']);
+          }
+          return (m['version'] ?? 1) == 1;
+        } catch (_) {
+          return false;
+        }
+      },
     );
     _data = next;
   }
 }
 
 class CipherBox {
-  CipherBox._(this._key, this.header);
+  CipherBox._(this._keyBytes, this.header)
+      : _key = SecretKey(Uint8List.fromList(_keyBytes));
+  final Uint8List _keyBytes;
   final SecretKey _key;
   final Uint8List header;
+  bool _disposed = false;
   static const prefix = 'WYJ1';
+
+  /// Best-effort zeroes raw key material held in memory upon vault lock.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _keyBytes.fillRange(0, _keyBytes.length, 0);
+  }
+
   static Future<CipherBox> derive(
     String password, {
     List<int>? existing,
@@ -256,10 +335,11 @@ class CipherBox {
           );
       return key.extractBytes();
     });
-    return CipherBox._(SecretKey(k), h);
+    return CipherBox._(Uint8List.fromList(k), h);
   }
 
   Future<Uint8List> seal(Json payload, String purpose) async {
+    check(!_disposed);
     final plain = utf8.encode(jsonEncode(payload));
     check(plain.length <= maxBytes - 48);
     final key = _key, h = header;
@@ -275,6 +355,7 @@ class CipherBox {
   }
 
   Future<Json> open(List<int> bytes, String purpose) async {
+    check(!_disposed);
     check(
       bytes.length >= 48 &&
           bytes.length <= maxBytes &&

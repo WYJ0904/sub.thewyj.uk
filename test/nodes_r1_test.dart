@@ -168,7 +168,7 @@ void main() {
       expect(find.text('香港 02'), findsNothing);
       await tester.tap(find.byTooltip('单节点测速').first);
       await tester.pumpAndSettle();
-      expect(find.text('56 ms'), findsOneWidget);
+      expect(find.text('56ms'), findsOneWidget);
       expect(backend.selected, isEmpty);
       await tester.tap(find.text('东京 01'));
       await tester.pumpAndSettle();
@@ -237,7 +237,7 @@ void main() {
         evaluateAutoFailover: false,
       );
       await t.pumpAndSettle();
-      expect(find.text('34 ms'), findsOneWidget);
+      expect(find.text('34ms'), findsOneWidget);
       expect(t.widget(find.text('东京 01').first), same(untouched));
       expect(t.widget<MaterialApp>(find.byType(MaterialApp)), same(material));
       expect(t.widget(find.text('首页').first), same(side));

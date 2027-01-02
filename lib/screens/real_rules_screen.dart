@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/common_ui.dart';
 import '../widgets/ui_slice.dart';
 import 'geo_resources.dart';
 import '../core/profile_manager.dart';
@@ -128,9 +129,26 @@ class _RealRulesScreenState extends State<RealRulesScreen> {
               navigate:(tab)=>setState(()=>_tab=tab)),
       ));
     }
-    return MeridianPanelMotion(view: _tab, child: ListenableBuilder(
-      listenable: Listenable.merge([core, pm]),
-      builder: (context, _) {
+    return MeridianPanelMotion(
+      view: _tab,
+      child: UiSlice(
+        listenable: Listenable.merge([core, pm]),
+        select: () {
+          final snap = core.backendState;
+          return (
+            pm.activeProfile?.id,
+            pm.activeProfile?.name,
+            snap.contractVersion,
+            snap.coreRunning,
+            snap.rulesState.configRevision,
+            snap.rulesState.items.length,
+            snap.rulesState.uniqueConnectionCount,
+            snap.rulesState.statsAvailable,
+            snap.providersState,
+            snap.profileApplyState,
+          );
+        },
+        builder: (context, _) {
 
         final profile = pm.activeProfile;
         if (profile != null &&
@@ -219,7 +237,8 @@ class _RealRulesScreenState extends State<RealRulesScreen> {
         }
         return const SizedBox.shrink();
       },
-    ));
+    ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -234,6 +253,7 @@ class _RealRulesScreenState extends State<RealRulesScreen> {
       return;
     }
     final row = _draftRules[index];
+    final removed = action == RuleAction.delete ? row : null;
     setState(() {
       _dirty = true;
       switch (action) {
@@ -249,6 +269,30 @@ class _RealRulesScreenState extends State<RealRulesScreen> {
           _draftRules.removeAt(index);
       }
     });
+    if (removed != null && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('已从草稿删除：${removed.type},${removed.payload}'),
+            action: SnackBarAction(
+              label: '撤销',
+              onPressed: () {
+                if (!mounted ||
+                    _saving ||
+                    pm.activeProfile?.id != _loadedProfileId) {
+                  return;
+                }
+                setState(() {
+                  final pos = index.clamp(0, _draftRules.length);
+                  _draftRules.insert(pos, removed);
+                  _dirty = true;
+                });
+              },
+            ),
+          ),
+        );
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -410,24 +454,38 @@ class _RealRulesScreenState extends State<RealRulesScreen> {
         version.profileId != active.id) {
       return;
     }
-    final accepted = await showDialog<bool>(
+    final accepted = await showMeridianModal<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除规则集？'),
-        content: Text('将从所选配置移除「$name」。引用该规则集的规则需要另行检查。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              '删除',
-              style: TextStyle(color: MeridianColors.of(ctx).danger),
+      maxWidth: 420,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('删除规则集？', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 10),
+            Text('将从所选配置移除「$name」。引用该规则集的规则需要另行检查。'),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: MeridianColors.of(ctx).danger,
+                  ),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('删除'),
+                ),
+              ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
     if (accepted != true || !mounted || pm.activeProfile?.id != active.id) {

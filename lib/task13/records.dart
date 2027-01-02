@@ -105,19 +105,145 @@ const _denied = {
   'vpn-enabled',
 };
 
+const Set<String> _allowedPortableRuleTypes = {
+  'DOMAIN',
+  'DOMAIN-SUFFIX',
+  'DOMAIN-KEYWORD',
+  'DOMAIN-REGEX',
+  'GEOSITE',
+  'GEOIP',
+  'IP-CIDR',
+  'IP-CIDR6',
+  'IP-ASN',
+  'DST-PORT',
+  'SRC-PORT',
+  'NETWORK',
+  'RULE-SET',
+  'MATCH',
+};
+
+const Set<String> _compoundRuleTypes = {'AND', 'OR', 'NOT'};
+
+void _validatePortableRuleExpr(String expr, {int depth = 0}) {
+  check(depth <= 8);
+  final trimmed = expr.trim();
+  check(trimmed.isNotEmpty);
+  final commaIdx = trimmed.indexOf(',');
+  if (commaIdx < 0) {
+    // Allow bare MATCH only? Require comma or MATCH.
+    check(trimmed.toUpperCase() == 'MATCH');
+    return;
+  }
+  final ruleType = trimmed.substring(0, commaIdx).trim().toUpperCase();
+  if (_compoundRuleTypes.contains(ruleType)) {
+    final rest = trimmed.substring(commaIdx + 1).trim();
+    // Compound format: AND,((clause1),(clause2)),POLICY or NOT,((clause)),POLICY
+    check(rest.startsWith('('));
+    var paren = 0;
+    var endIdx = -1;
+    for (var i = 0; i < rest.length; i++) {
+      final c = rest[i];
+      if (c == '(') paren++;
+      if (c == ')') {
+        paren--;
+        if (paren == 0) {
+          endIdx = i;
+          break;
+        }
+      }
+    }
+    check(endIdx > 1);
+    final inner = rest.substring(1, endIdx).trim();
+    // Split top-level parenthesized sub-clauses: (A,b),(C,d)
+    var subParen = 0;
+    var subStart = -1;
+    var foundAny = false;
+    for (var i = 0; i < inner.length; i++) {
+      final c = inner[i];
+      if (c == '(') {
+        if (subParen == 0) subStart = i + 1;
+        subParen++;
+      } else if (c == ')') {
+        subParen--;
+        check(subParen >= 0);
+        if (subParen == 0 && subStart >= 0) {
+          foundAny = true;
+          _validatePortableRuleExpr(
+            inner.substring(subStart, i),
+            depth: depth + 1,
+          );
+          subStart = -1;
+        }
+      } else if (subParen == 0 && c != ',' && c != ' ') {
+        throw const FormatException('复合规则子句格式无效');
+      }
+    }
+    check(subParen == 0 && foundAny);
+    return;
+  }
+  check(_allowedPortableRuleTypes.contains(ruleType));
+}
+
+bool _isPrivateOrSpecialIpLiteral(InternetAddress ip) {
+  if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) return true;
+  final b = ip.rawAddress;
+  if (b.length == 4) {
+    if (b[0] == 0) return true;
+    if (b[0] == 10) return true;
+    if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;
+    if (b[0] == 127) return true;
+    if (b[0] == 169 && b[1] == 254) return true;
+    if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+    if (b[0] == 192 && b[1] == 168) return true;
+    if (b[0] == 198 && (b[1] == 18 || b[1] == 19)) return true;
+    if (b[0] >= 240) return true;
+    return false;
+  }
+  if (b.length == 16) {
+    final allZero = b.every((x) => x == 0);
+    if (allZero) return true;
+    if ((b[0] & 0xfe) == 0xfc) return true; // fc00::/7 ULA
+    if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true; // fe80::/10
+    final isMapped = b.take(10).every((x) => x == 0) && b[10] == 0xff && b[11] == 0xff;
+    if (isMapped) {
+      return _isPrivateOrSpecialIpLiteral(
+        InternetAddress.fromRawAddress(Uint8List.fromList(b.sublist(12, 16))),
+      );
+    }
+  }
+  return false;
+}
+
+void _validateProviderUrl(String rawUrl) {
+  final uri = Uri.tryParse(rawUrl.trim());
+  check(
+    uri != null &&
+        uri.isScheme('https') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        !uri.hasFragment,
+  );
+  final host = uri!.host.toLowerCase().replaceAll('[', '').replaceAll(']', '');
+  check(host != 'localhost' && !host.endsWith('.localhost'));
+  final ip = InternetAddress.tryParse(host);
+  if (ip != null) {
+    check(!_isPrivateOrSpecialIpLiteral(ip));
+  }
+}
+
 void _safeString(String s) {
   check(
     s.length <= 65536 &&
         !s.contains('\u0000') &&
         !s.contains('\\') &&
         !RegExp(
-          r'(^|,)\s*(PROCESS-(PATH|NAME)|UID|IN-NAME|SCRIPT|PACKAGE-NAME)(,|$)|(^|[/\\])\.\.([/\\]|$)|file:|^[a-z]:/|^/(data|sdcard|storage|home|Users|etc|proc|sys)/',
+          r'(^|[/\\])\.\.([/\\]|$)|file:|^[a-z]:/|^/(data|sdcard|storage|home|Users|etc|proc|sys|var|tmp|opt|root|mnt|dev)/|^~/|^//',
           caseSensitive: false,
         ).hasMatch(s),
   );
 }
 
-void _walk(Object? v) {
+void _walk(Object? v, {bool inProviders = false, bool inRules = false}) {
   if (v is Map) {
     for (final e in v.entries) {
       check(e.key is String);
@@ -141,11 +267,31 @@ void _walk(Object? v) {
               !v.containsKey('type'),
         );
       }
-      _walk(e.value);
+      if (inProviders && key == 'url') {
+        check(e.value is String);
+        _validateProviderUrl(e.value as String);
+      }
+      final nextInProviders =
+          inProviders || key == 'proxy-providers' || key == 'rule-providers';
+      final nextInRules =
+          key == 'rules' ||
+          key == 'prepend-rules' ||
+          key == 'append-rules' ||
+          (inRules && key == 'sub-rules');
+      _walk(
+        e.value,
+        inProviders: nextInProviders,
+        inRules: nextInRules || key == 'sub-rules',
+      );
     }
   } else if (v is List) {
     for (final e in v) {
-      _walk(e);
+      if (inRules && e is String) {
+        _safeString(e);
+        _validatePortableRuleExpr(e);
+      } else {
+        _walk(e, inProviders: inProviders, inRules: inRules);
+      }
     }
   } else if (v is String) {
     _safeString(v);
@@ -402,6 +548,7 @@ class Vault {
           v._local.remove('peers');
           v._local.remove('identity');
           v._local['recovered'] = true;
+          v._local['davNeedsVerify'] = true;
           store.recover(await key.seal({...raw, 'local': v._local}, 'vault'));
         }
         return v;
@@ -487,7 +634,19 @@ class Vault {
           check(!remote.covers(prior) || prior.hash == remote.hash);
           continue;
         }
-        check(remote.covers(prior));
+        if (!remote.covers(prior)) {
+          // 3-way concurrent conflict: preserve conflict deterministically
+          // without aborting sync for the rest of the vault (T4-P2-10).
+          final mergedPrior = prior.join(remote, remote.value);
+          if (prior.hash == remote.hash ||
+              digest(remote.toJson()).compareTo(digest(prior.toJson())) > 0) {
+            waiting[remote.key] = mergedPrior;
+          } else {
+            waiting[remote.key] = prior.join(remote, prior.value);
+          }
+          changed = true;
+          continue;
+        }
       }
       changed = true;
       if (here != null && here.hash == remote.hash) {

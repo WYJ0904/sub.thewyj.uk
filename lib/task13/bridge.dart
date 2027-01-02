@@ -15,6 +15,15 @@ import 'records.dart';
 import 'storage.dart';
 
 final hubs = Expando<SettingsHub>();
+String? _androidNoBackupDirOverride;
+
+/// Configures the Android `noBackupFilesDir` root explicitly from Kotlin
+/// instead of inferring it from `Directory.systemTemp.parent` (T3-P1-13).
+void configureAndroidNoBackupDir(String? path) {
+  final trimmed = path?.trim() ?? '';
+  _androidNoBackupDirOverride = trimmed.isEmpty ? null : trimmed;
+}
+
 Directory appFolder() {
   if (Platform.isWindows) {
     final base = Platform.environment['APPDATA'];
@@ -22,6 +31,10 @@ Directory appFolder() {
     return Directory('$base/Meridian/task13');
   }
   if (Platform.isAndroid) {
+    final override = _androidNoBackupDirOverride;
+    if (override != null && override.isNotEmpty) {
+      return Directory('$override/task13');
+    }
     final base = Directory.systemTemp.parent;
     check(base.path.endsWith('/sub.thewyj.uk.meridian'));
     return Directory('${base.path}/no_backup/task13');
@@ -69,10 +82,34 @@ class SettingsHub extends ChangeNotifier {
     state.coreSession?.updateConfiguredDefaultMode(
       MihomoMode.fromApi(prefs['defaultMode']?.toString()),
     );
-    // P22-1: Read-only platform state refresh for device-local preferences.
+    // P22-1: Read-only platform state refresh for device-local preferences,
+    // plus startup application of saved Windows tray / close-policy / autostart-hidden prefs.
     final core = state.coreSession;
     if (core != null) {
-      unawaited(core.refreshDevicePreferencesState(desired: prefs.device));
+      unawaited(() async {
+        await core.refreshDevicePreferencesState(desired: prefs.device);
+        if (Platform.isWindows && core.desktopBridge.isSupported) {
+          final startupChanges = <String, Object?>{
+            if (prefs.device.containsKey('tray')) 'tray': prefs.device['tray'],
+            if (prefs.device.containsKey('onClose'))
+              'onClose': prefs.device['onClose'],
+            if (prefs.device.containsKey('minimized'))
+              'minimized': prefs.device['minimized'],
+          };
+          if (startupChanges.isNotEmpty) {
+            await core.applyDevicePreferences(startupChanges);
+          }
+          try {
+            final isAutostart = await core.desktopBridge.getIsAutostart();
+            if (isAutostart) {
+              final hide =
+                  prefs.device['minimized'] == true &&
+                  prefs.device['tray'] != false;
+              await core.desktopBridge.setStartHidden(hide);
+            }
+          } catch (_) {}
+        }
+      }());
     }
     state.addListener(_mirror);
     hubs[state] = this;
@@ -106,6 +143,9 @@ class SettingsHub extends ChangeNotifier {
 
   Json get current => {...prefs.shared, ...prefs.device, ...nodeSettings};
   File get file => File('${root.path}/library.wyj');
+  bool get _isEnglish => prefs['language'] == 'en';
+  String _tr(String zh, String en) => _isEnglish ? en : zh;
+
   List<String> get history => List<String>.from(vault?.local['history'] ?? []);
   void changed() {
     if (!closed) notifyListeners();
@@ -148,7 +188,7 @@ class SettingsHub extends ChangeNotifier {
       try {
         prefs.update(updates);
       } catch (_) {
-        status = '偏好保存失败';
+        status = _tr('偏好保存失败', 'Failed to save preferences');
       }
       changed();
     }
@@ -235,8 +275,10 @@ class SettingsHub extends ChangeNotifier {
     timer = null;
     cloud = null;
     target = null;
-    vault?.onChanged = null;
+    final oldVault = vault;
+    oldVault?.onChanged = null;
     vault = null;
+    oldVault?.box.dispose();
     final server = lan;
     lan = null;
     await server?.close();
@@ -246,22 +288,25 @@ class SettingsHub extends ChangeNotifier {
   Future<void> perform(Future<String> Function() action) async {
     if (working) return;
     working = true;
-    status = '处理中…';
+    status = _tr('处理中…', 'Working…');
     changed();
     try {
       status = await action();
     } on DavFailure catch (e) {
       status = e.toString();
     } on HandshakeException {
-      status = 'TLS 身份验证失败';
+      status = _tr('TLS 身份验证失败', 'TLS verification failed');
     } on SocketException {
-      status = '连接失败，请检查设备和网络';
+      status = _tr('连接失败，请检查设备和网络', 'Connection failed; check device and network');
     } on TimeoutException {
-      status = '连接超时';
+      status = _tr('连接超时', 'Connection timed out');
     } on FileSystemException {
-      status = '无法读写，请检查路径和权限';
+      status = _tr('无法读写，请检查路径和权限', 'File access failed; check path and permissions');
     } catch (_) {
-      status = '未完成，请检查口令、格式、版本或授权';
+      status = _tr(
+        '未完成，请检查口令、格式、版本或授权',
+        'Incomplete; check passphrase, format, version, or permission',
+      );
     } finally {
       working = false;
       changed();
@@ -306,7 +351,7 @@ class SettingsHub extends ChangeNotifier {
   Future<String> synchronize() async {
     final id = target;
     check(id != null);
-    var result = '同步完成';
+    var result = _tr('同步完成', 'Sync complete');
     final beforeItems = vault != null
         ? Map<String, RecordItem>.from(vault!.items)
         : const <String, RecordItem>{};
@@ -317,16 +362,18 @@ class SettingsHub extends ChangeNotifier {
         await retrySync(() => lan!.sync(id!));
       }
       if (vault!.pending.isNotEmpty) {
-        result = '等待确认';
+        result = _tr('等待确认', 'Awaiting review');
       } else {
         final autoApplied = applySafeChangesFromSync(beforeItems);
         if (autoApplied > 0) {
-          result = '$result（已自动应用 $autoApplied 项安全偏好）';
+          result = _isEnglish
+              ? '$result ($autoApplied safe preferences auto-applied)'
+              : '$result（已自动应用 $autoApplied 项安全偏好）';
         }
       }
       return result;
     } catch (_) {
-      result = '同步失败';
+      result = _tr('同步失败', 'Sync failed');
       rethrow;
     } finally {
       final limit = prefs['historyLimit'] as int;
@@ -424,7 +471,9 @@ class SettingsHub extends ChangeNotifier {
       }
     }
     await v.edit(changes);
-    return '已核对 ${changes.length} 项，跳过 $skipped 项';
+    return _isEnglish
+        ? 'Checked ${changes.length} items, skipped $skipped'
+        : '已核对 ${changes.length} 项，跳过 $skipped 项';
   }
 
   Future<String> apply(RecordItem item) async {
@@ -460,7 +509,7 @@ class SettingsHub extends ChangeNotifier {
             rethrow;
           }
         }
-        return '已另存为配置，未连接';
+        return _tr('已另存为配置，未连接', 'Saved as profile (not connected)');
       case Kind.rules:
       case Kind.override:
         await pm!.addOverride(
@@ -470,12 +519,12 @@ class SettingsHub extends ChangeNotifier {
           content: data['yaml'],
           enabled: false,
         );
-        return '已另存为停用的覆写';
+        return _tr('已另存为停用的覆写', 'Saved as disabled override');
       case Kind.resource:
       case Kind.selection:
-        throw UnsupportedError('需手动使用');
+        throw UnsupportedError(_tr('需手动使用', 'Requires manual use'));
     }
-    return '已应用';
+    return _tr('已应用', 'Applied');
   }
 
   Future<String> resource(File source) async {
@@ -485,7 +534,7 @@ class SettingsHub extends ChangeNotifier {
       'name': name,
       'bytes': base64Encode(await source.readAsBytes()),
     });
-    return '已加入，仅供备份';
+    return _tr('已加入，仅供备份', 'Added for backup only');
   }
 
   @override

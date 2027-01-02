@@ -30,6 +30,7 @@ enum class VpnAccessControlMode(val key: String) {
 
 data class VpnOptions(
     val ipv6: Boolean = false,
+    val blockIpv6WhenDisabled: Boolean = true,
     val dnsHijacking: Boolean = true,
     val allowBypass: Boolean = true,
     val bypassPrivateRoutes: Boolean = true,
@@ -62,6 +63,7 @@ data class VpnOptions(
                 ?: emptyList()
             return VpnOptions(
                 ipv6 = map["ipv6"] as? Boolean ?: false,
+                blockIpv6WhenDisabled = map["blockIpv6WhenDisabled"] as? Boolean ?: true,
                 dnsHijacking = map["dnsHijacking"] as? Boolean ?: true,
                 allowBypass = map["allowBypass"] as? Boolean ?: true,
                 bypassPrivateRoutes = map["bypassPrivateRoutes"] as? Boolean ?: true,
@@ -92,6 +94,7 @@ data class VpnOptions(
             val parsedCc = obj.optString("congestionController", "cubic").lowercase()
             return VpnOptions(
                 ipv6 = obj.optBoolean("ipv6", false),
+                blockIpv6WhenDisabled = obj.optBoolean("blockIpv6WhenDisabled", true),
                 dnsHijacking = obj.optBoolean("dnsHijacking", true),
                 allowBypass = obj.optBoolean("allowBypass", true),
                 bypassPrivateRoutes = obj.optBoolean("bypassPrivateRoutes", true),
@@ -108,6 +111,7 @@ data class VpnOptions(
 
     fun toJson(): String = JSONObject().apply {
         put("ipv6", ipv6)
+        put("blockIpv6WhenDisabled", blockIpv6WhenDisabled)
         put("dnsHijacking", dnsHijacking)
         put("allowBypass", allowBypass)
         put("bypassPrivateRoutes", bypassPrivateRoutes)
@@ -150,24 +154,46 @@ object VpnRuntimeState {
     @Volatile
     var notificationsPreferred: Boolean = true
 
+    private const val INTERNAL_TOKEN_TTL_MS = 30_000L
+    private const val MAX_INTERNAL_TOKENS = 32
+
     private val listeners = CopyOnWriteArraySet<(VpnRunState, String) -> Unit>()
-    private val internalTokens = CopyOnWriteArraySet<String>()
+    private val internalTokens = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val tokenRng = SecureRandom()
 
+    private fun monotonicMillis(): Long = System.nanoTime() / 1_000_000L
+
+    private fun pruneExpiredTokens(nowMs: Long) {
+        val it = internalTokens.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (nowMs >= entry.value) {
+                it.remove()
+            }
+        }
+    }
+
     fun issueInternalIntentToken(): String {
+        val now = monotonicMillis()
+        pruneExpiredTokens(now)
+        if (internalTokens.size >= MAX_INTERNAL_TOKENS) {
+            // Evict oldest expiring token instead of wiping valid pending tokens.
+            val oldest = internalTokens.entries.minByOrNull { it.value }
+            if (oldest != null) internalTokens.remove(oldest.key)
+        }
         val bytes = ByteArray(16)
         tokenRng.nextBytes(bytes)
         val token = bytes.joinToString("") { "%02x".format(it) }
-        if (internalTokens.size > 32) {
-            internalTokens.clear()
-        }
-        internalTokens.add(token)
+        internalTokens[token] = now + INTERNAL_TOKEN_TTL_MS
         return token
     }
 
     fun consumeInternalIntentToken(token: String?): Boolean {
         if (token.isNullOrEmpty()) return false
-        return internalTokens.remove(token)
+        val now = monotonicMillis()
+        pruneExpiredTokens(now)
+        val expiresAt = internalTokens.remove(token) ?: return false
+        return now < expiresAt
     }
 
     fun addListener(listener: (VpnRunState, String) -> Unit) {
@@ -190,7 +216,15 @@ object VpnRuntimeState {
     }
 
     fun updateNetworkLabel(label: String) {
-        activeNetworkLabel = label
+        if (label != activeNetworkLabel) {
+            activeNetworkLabel = label
+            for (l in listeners) {
+                try {
+                    l(runState, lastError)
+                } catch (_: Throwable) {
+                }
+            }
+        }
     }
 
     fun toEventMap(): Map<String, Any?> = mapOf(

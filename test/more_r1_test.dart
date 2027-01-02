@@ -125,16 +125,9 @@ void main() {
         of: item,
         matching: find.byType(ContextHelp),
       );
-      final before = opened.length;
       if (tab == NavTab.overrides) {
-        expect(icon, findsOneWidget);
-        expect(t.getSize(icon), const Size(22, 22));
-        await t.tap(icon);
-        await t.pumpAndSettle();
-        expect(opened.length, before);
-        expect(find.text(t.widget<ContextHelp>(icon).message), findsOneWidget);
-        await t.tapAt(const Offset(2, 2));
-        await t.pumpAndSettle();
+        // UI-P2-14: subtitle is now shown directly inline instead of hidden inside ContextHelp.
+        expect(find.descendant(of: item, matching: find.textContaining('编辑 YAML 覆写')), findsOneWidget);
       } else {
         expect(icon, findsNothing);
       }

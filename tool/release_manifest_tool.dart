@@ -36,6 +36,15 @@ Future<void> main(List<String> args) async {
       final pub = await kp.extractPublicKey();
       final privFile = File('${dir.path}${Platform.pathSeparator}$keyId.private.json');
       final pubFile = File('${dir.path}${Platform.pathSeparator}$keyId.public.json');
+      if (privFile.existsSync() || pubFile.existsSync()) {
+        stderr.writeln(
+          'FAIL: key files for "$keyId" already exist in ${dir.path}; refusing to overwrite.',
+        );
+        exitCode = 1;
+        return;
+      }
+      privFile.createSync(exclusive: true);
+      pubFile.createSync(exclusive: true);
       await privFile.writeAsString(
         const JsonEncoder.withIndent('  ').convert({
           'algorithm': 'ed25519',
@@ -117,6 +126,14 @@ Future<void> main(List<String> args) async {
           env['algorithm'] != 'ed25519' ||
           env['keyId'] != expectedKeyId) {
         stderr.writeln('FAIL: invalid manifest/signature envelope or keyId mismatch');
+        exitCode = 1;
+        return;
+      }
+      final declaredDigest =
+          (env['manifestSha256'] as String?)?.trim().toLowerCase() ?? '';
+      final actualDigest = sha256.convert(rawManifest).toString().toLowerCase();
+      if (declaredDigest.isEmpty || declaredDigest != actualDigest) {
+        stderr.writeln('FAIL: missing or mismatched manifestSha256');
         exitCode = 1;
         return;
       }

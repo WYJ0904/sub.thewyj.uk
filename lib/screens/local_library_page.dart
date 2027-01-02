@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/local_file_picker.dart';
@@ -10,6 +11,7 @@ import '../task13/bridge.dart';
 import '../task13/records.dart';
 import '../theme/meridian_theme.dart';
 import '../widgets/common_ui.dart';
+import '../widgets/home_controls.dart';
 import '../widgets/library_labels.dart';
 import '../widgets/preference_rows.dart';
 
@@ -76,7 +78,12 @@ class LocalLibraryPage extends StatelessWidget {
               suggestedName: item.value!['name'],
               title: t('另存资源文件', 'Save resource'),
               defaultExt: '',
-              filters: const [(label: '所有文件 (*.*)', pattern: '*.*')],
+              filters: [
+                (
+                  label: t('所有文件 (*.*)', 'All files (*.*)'),
+                  pattern: '*.*',
+                ),
+              ],
             );
             if (saved == null) return t('已取消保存。', 'Save cancelled.');
           } else {
@@ -173,48 +180,131 @@ class LocalLibraryPage extends StatelessWidget {
       );
     }
 
-    return PreferenceLayout(
-      hub: hub,
-      title: t('本机资料库', 'Local library'),
-      back: back,
-      lock: lock,
-      english: english,
-      page: 8,
-      children: [
-        if (hub.working) const LinearProgressIndicator(minHeight: 2),
-        Padding(
-          padding: const EdgeInsets.only(top: 14, bottom: 4),
-          child: Text(
-            total == 0
-                ? t(
-                    '资料库中暂无内容。请先在「备份与恢复」中收集本机数据。',
-                    'Collect local data in Backup & restore to fill this library.',
-                  )
-                : t(
-                    '共 $total 项，$shared 项可同步。移除后会保留删除记录。',
-                    '$total items, $shared shareable. Deletion records are retained.',
+    final entries = <Object>[];
+    Kind? firstKind;
+    for (final kind in Kind.values) {
+      final list = groups[kind];
+      if (list == null) continue;
+      firstKind ??= kind;
+      entries.add(kind);
+      entries.addAll(list);
+    }
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    void leave() {
+      if (!hub.working) back();
+    }
+
+    return PopScope(
+      canPop: !Platform.isAndroid,
+      onPopInvokedWithResult: (popped, result) {
+        if (!popped) leave();
+      },
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): leave},
+        child: Focus(
+          autofocus: true,
+          child: CustomScrollView(
+            key: const PageStorageKey('preference-8'),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 32 : 16,
+                  wide ? 20 : 8,
+                  wide ? 32 : 16,
+                  0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          HomeAction(
+                            english ? 'Back' : '返回',
+                            Icons.arrow_back,
+                            hub.working ? null : back,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              t('本机资料库', 'Local library'),
+                              style: TextStyle(
+                                fontSize: wide ? 20 : 18,
+                                fontWeight: FontWeight.w600,
+                                color: c.ink,
+                              ),
+                            ),
+                          ),
+                          if (hub.vault != null)
+                            HomeAction(
+                              english ? 'Lock' : '锁定',
+                              Icons.lock_outline,
+                              hub.working ? null : lock,
+                            ),
+                        ],
+                      ),
+                      if (hub.status.isNotEmpty)
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            hub.status,
+                            style: TextStyle(fontSize: 13, color: c.inkMuted),
+                          ),
+                        ),
+                      if (hub.working) const LinearProgressIndicator(minHeight: 2),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14, bottom: 4),
+                        child: Text(
+                          total == 0
+                              ? t(
+                                  '资料库中暂无内容。请先在「备份与恢复」中收集本机数据。',
+                                  'Collect local data in Backup & restore to fill this library.',
+                                )
+                              : t(
+                                  '共 $total 项，$shared 项可同步。移除后会保留删除记录。',
+                                  '$total items, $shared shareable. Deletion records are retained.',
+                                ),
+                          style: muted,
+                        ),
+                      ),
+                    ],
                   ),
-            style: muted,
+                ),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 32 : 16,
+                  0,
+                  wide ? 32 : 16,
+                  24,
+                ),
+                sliver: SliverList.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (context, index) {
+                    final entry = entries[index];
+                    if (entry is Kind) {
+                      return PreferenceSection(
+                        [
+                          category(entry),
+                          if (uniform[entry] != null) uniform[entry]!,
+                        ].join('  ·  '),
+                        first: entry == firstKind,
+                        help: entry == Kind.selection
+                            ? t(
+                                '仅供手动参考，不会切换节点。',
+                                'For reference only. Your current node stays unchanged.',
+                              )
+                            : '',
+                      );
+                    }
+                    return row(entry as RecordItem);
+                  },
+                ),
+              ),
+            ],
           ),
         ),
-        for (final kind in Kind.values)
-          if (groups.containsKey(kind)) ...[
-            PreferenceSection(
-              [
-                category(kind),
-                if (uniform[kind] != null) uniform[kind]!,
-              ].join('  ·  '),
-              first: kind == Kind.values.firstWhere(groups.containsKey),
-              help: kind == Kind.selection
-                  ? t(
-                      '仅供手动参考，不会切换节点。',
-                      'For reference only. Your current node stays unchanged.',
-                    )
-                  : '',
-            ),
-            for (final item in groups[kind]!) row(item),
-          ],
-      ],
+      ),
     );
   }
 }
@@ -320,7 +410,10 @@ class _ItemSheetState extends State<_ItemSheet> with WidgetsBindingObserver {
                   helperMaxLines: 2,
                   filled: true,
                   fillColor: c.surfaceSubtle,
-                  border: const UnderlineInputBorder(),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(7),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
             ],

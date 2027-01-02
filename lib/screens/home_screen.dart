@@ -1510,7 +1510,7 @@ class _SubscriptionDropdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = MeridianColors.of(context);
     return Container(
-      height: 34,
+      constraints: const BoxConstraints(minHeight: 34),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: c.surfaceSubtle,

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../widgets/context_help.dart';
 import '../core/windows_system_proxy.dart';
 import '../models/app_state.dart';
 import '../models/mock_data.dart' show NavTab;
@@ -91,60 +90,58 @@ class _ToolsScreenState extends State<ToolsScreen> {
       Widget? trailing,
       bool? open,
     }) {
-      return Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey('tools-$id'),
-          hoverColor: Colors.transparent,
-          onTap: action,
-          borderRadius: BorderRadius.circular(6),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
-            child: Row(
-              children: [
-                Icon(icon, size: 20, color: c.inkMuted),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      HelpLabel(
-                        text,
-                        state.isRealMode &&
-                                const {
-                                  'controller',
-                                  'geo',
-                                  'uwp',
-                                  'workshop',
-                                }.contains(id)
-                            ? detail
-                            : '',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: action == null ? c.inkMuted : c.ink,
+      return Semantics(
+        button: action != null,
+        expanded: open,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: ValueKey('tools-$id'),
+            onTap: action,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+              child: Row(
+                children: [
+                  Icon(icon, size: 20, color: c.inkMuted),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          text,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: action == null ? c.inkMuted : c.ink,
+                          ),
                         ),
-                      ),
-                      if (detail.isNotEmpty &&
-                          (id == 'plugins' || !state.isRealMode)) ...[
-                        const SizedBox(height: 3),
-                        Text(detail, style: muted),
+                        if (detail.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            detail,
+                            style: muted,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                if (trailing != null) ...[const SizedBox(width: 8), trailing],
-                const SizedBox(width: 8),
-                if (open != null)
-                  AnimatedRotation(
-                    turns: open ? 0.5 : 0,
-                    duration: MeridianMotion.duration(context),
-                    curve: MeridianMotion.curve,
-                    child: Icon(Icons.expand_more, size: 18, color: c.inkMuted),
-                  )
-                else if (action != null)
-                  Icon(Icons.chevron_right, size: 18, color: c.inkMuted),
-              ],
+                  if (trailing != null) ...[const SizedBox(width: 8), trailing],
+                  const SizedBox(width: 8),
+                  if (open != null)
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: MeridianMotion.duration(context),
+                      curve: MeridianMotion.curve,
+                      child: Icon(Icons.expand_more, size: 18, color: c.inkMuted),
+                    )
+                  else if (action != null)
+                    Icon(Icons.chevron_right, size: 18, color: c.inkMuted),
+                ],
+              ),
             ),
           ),
         ),

@@ -103,7 +103,15 @@ class _DevicePreferencesState extends State<DevicePreferences>
     switch (item.status) {
       case DevicePrefApplyStatus.failed:
         parts.add(t('应用失败', 'Failed'));
-        if (item.message.isNotEmpty && !english) parts.add(item.message);
+        if (item.message.isNotEmpty) {
+          parts.add(
+            english
+                ? (item.errorCode.isNotEmpty
+                    ? 'Error (${item.errorCode})'
+                    : 'Unable to apply this setting')
+                : item.message,
+          );
+        }
       case DevicePrefApplyStatus.pendingRestart:
         parts.add(t('等待重启', 'Pending restart'));
       case DevicePrefApplyStatus.awaitingPermission:

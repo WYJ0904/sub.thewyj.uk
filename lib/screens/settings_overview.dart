@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_version.dart';
 import '../task13/bridge.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/app_update_prompt.dart';
 import '../widgets/home_controls.dart';
 import '../widgets/mode_choice.dart';
 import '../widgets/ui_slice.dart';
@@ -75,7 +77,6 @@ class SettingsOverview extends StatelessWidget {
         Widget link(int page, IconData icon, String title, String subtitle) =>
             InkWell(
               key: ValueKey('settings-go-$page'),
-              hoverColor: Colors.transparent,
               borderRadius: BorderRadius.circular(6),
               onTap: blocked ? null : () => navigate(page),
               child: Padding(
@@ -85,22 +86,17 @@ class SettingsOverview extends StatelessWidget {
                     Icon(icon, size: 20, color: c.inkMuted),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: page != 2 && page != 7
-                          ? Text(
-                              title,
-                              style: TextStyle(color: c.ink, fontSize: 15),
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
-                                  style: TextStyle(color: c.ink, fontSize: 15),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(subtitle, style: muted),
-                              ],
-                            ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: TextStyle(color: c.ink, fontSize: 15),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(subtitle, style: muted),
+                        ],
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Padding(
@@ -153,6 +149,7 @@ class SettingsOverview extends StatelessWidget {
                       style: TextStyle(fontSize: 15, color: c.ink),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Flexible(
                     child: Align(
                       alignment: Alignment.centerRight,
@@ -216,8 +213,8 @@ class SettingsOverview extends StatelessWidget {
                 24,
               ),
               children: [
-                SizedBox(
-                  height: 44,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
                   child: Row(
                     children: [
                       Expanded(
@@ -332,11 +329,58 @@ class SettingsOverview extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Divider(),
                 const SizedBox(height: 8),
+                if (state.appUpdateService != null)
+                  InkWell(
+                    key: const ValueKey('settings-check-update'),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: blocked ? null : () => AppUpdateHost.check(context),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.system_update_outlined,
+                            size: 20,
+                            color: c.inkMuted,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  t('检查更新', 'Check for updates'),
+                                  style: TextStyle(color: c.ink, fontSize: 15),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  t(
+                                    '检查 GitHub 发布并校验签名清单',
+                                    'Check GitHub releases with signed manifest verification',
+                                  ),
+                                  style: muted,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Icon(
+                              Icons.chevron_right,
+                              size: 19,
+                              color: c.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 link(
                   7,
                   Icons.info_outline,
                   t('版本与开源许可', 'About & licenses'),
-                  'Meridian 1.0.1+20001  ·  Mihomo 1.19.34  ·  TheWYJ',
+                  'Meridian $kMeridianVersion  ·  Mihomo 1.19.34  ·  TheWYJ',
                 ),
               ],
             );

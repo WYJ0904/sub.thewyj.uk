@@ -80,7 +80,7 @@ class MeridianColors extends ThemeExtension<MeridianColors> {
     onAccent: Color(0xFFFFFFFF),
     ok: Color(0xFF157A4B),
     okSoft: Color(0xFFE6F5EE),
-    warn: Color(0xFFB26A00),
+    warn: Color(0xFF945700),
     warnSoft: Color(0xFFFDF3E3),
     danger: Color(0xFFC2352B),
     dangerSoft: Color(0xFFFBEAE9),
@@ -111,7 +111,7 @@ class MeridianColors extends ThemeExtension<MeridianColors> {
     warnSoft: Color(0xFF2B2110),
     danger: Color(0xFFEE6055),
     dangerSoft: Color(0xFF2E1615),
-    offline: Color(0xFF7E8694),
+    offline: Color(0xFF8C94A3),
     uploadLine: Color(0xFF94A3B8),
     globeShadow: Color(0x66000000),
   );
@@ -247,7 +247,7 @@ ThemeData buildMeridianTheme(MeridianColors colors) {
     secondary: colors.inkBody,
     onSecondary: colors.surface,
     error: colors.danger,
-    onError: Colors.white,
+    onError: colors.isDark ? colors.onAccent : Colors.white,
     surface: colors.surface,
     onSurface: colors.ink,
   );
@@ -403,5 +403,9 @@ abstract final class MeridianMotion {
   static const layout = Duration(milliseconds: 180);
   static const curve = Curves.easeOutCubic;
   static Duration duration(BuildContext context, [Duration base = feedback]) =>
-      MediaQuery.disableAnimationsOf(context) ? Duration.zero : base;
+      switch (MeridianMotionScope.of(context)) {
+        MotionPreference.off => Duration.zero,
+        MotionPreference.reduced => reducedFeedback < base ? reducedFeedback : base,
+        MotionPreference.full => base,
+      };
 }

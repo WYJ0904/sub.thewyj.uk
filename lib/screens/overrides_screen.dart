@@ -39,7 +39,7 @@ class _OverridesScreenState extends State<OverridesScreen> {
                 label: '新建 YAML',
                 compact: true,
                 onPressed: () =>
-                    widget.state.notifyMockAction('YAML 覆写编辑器将在修复 FP-020 后接入'),
+                    widget.state.notifyMockAction('YAML 覆写编辑器将在后续版本接入'),
               ),
               MeridianButton(
                 label: '新建 JS 脚本',

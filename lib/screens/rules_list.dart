@@ -108,6 +108,15 @@ class _RulesListState extends State<RulesList> {
   }
 
   String? type, target;
+  Object? _cacheKey;
+  ({
+    List<BackendRuleSummary> samples,
+    bool hasHits,
+    List<RuleDraftEntry> rules,
+    Set<String> types,
+    Set<String> targets,
+    List<(int, RuleDraftEntry)> rows,
+  })? _cachedData;
   @override
   void dispose() {
     search.dispose();
@@ -152,65 +161,96 @@ class _RulesListState extends State<RulesList> {
     final c = MeridianColors.of(context);
     final q = search.text.trim().toLowerCase();
     final stats = widget.stats;
-    final samples = widget.running
-        ? stats.items
-              .where((e) => e.configRevision == stats.configRevision)
-              .toList()
-        : <BackendRuleSummary>[];
     int? count(BackendRuleSummary sample) =>
         stats.statsAvailable && !sample.isShadowedDuplicate
         ? sample.hitCount
         : null;
-    final hasHits = samples.any((e) => count(e) != null);
-    final rules = readOnly
-        ? [
-            for (final item in samples)
-              RuleDraftEntry(
-                type: item.type,
-                payload: item.payload,
-                target: item.proxy,
-                origin: 'runtime',
-              ),
-          ]
-        : widget.rules;
-    final types = <String>{}, targets = <String>{};
-    final rows = <(int, RuleDraftEntry)>[];
-    for (final (index, r) in rules.indexed) {
-      types.add(r.type);
-      targets.add(r.target);
-      if (type != null && type != r.type ||
-          target != null && target != r.target) {
-        continue;
+    final key = (
+      readOnly,
+      widget.running,
+      widget.rules,
+      stats.configRevision,
+      stats.items.length,
+      stats.uniqueConnectionCount,
+      stats.statsAvailable,
+      q,
+      type,
+      target,
+      sort,
+    );
+    if (_cacheKey != key || _cachedData == null) {
+      final samples = widget.running
+          ? stats.items
+                .where((e) => e.configRevision == stats.configRevision)
+                .toList()
+          : <BackendRuleSummary>[];
+      final hasHits = samples.any((e) => count(e) != null);
+      final rules = readOnly
+          ? [
+              for (final item in samples)
+                RuleDraftEntry(
+                  type: item.type,
+                  payload: item.payload,
+                  target: item.proxy,
+                  origin: 'runtime',
+                ),
+            ]
+          : widget.rules;
+      final types = <String>{}, targets = <String>{};
+      final rows = <(int, RuleDraftEntry)>[];
+      for (final (index, r) in rules.indexed) {
+        types.add(r.type);
+        targets.add(r.target);
+        if (type != null && type != r.type ||
+            target != null && target != r.target) {
+          continue;
+        }
+        if (q.isNotEmpty &&
+            ![
+              r.type,
+              r.payload,
+              r.target,
+              _targetName(r.target),
+              if (r.isMatchRule) '其余所有流量',
+            ].any((x) => x.toLowerCase().contains(q))) {
+          continue;
+        }
+        rows.add((index, r));
       }
-      if (q.isNotEmpty &&
-          ![
-            r.type,
-            r.payload,
-            r.target,
-            _targetName(r.target),
-            if (r.isMatchRule) '其余所有流量',
-          ].any((x) => x.toLowerCase().contains(q))) {
-        continue;
+      if (sort != _Sort.priority) {
+        rows.sort((a, b) {
+          final comp = switch (sort) {
+            _Sort.type => a.$2.type.compareTo(b.$2.type),
+            _Sort.target => a.$2.target.compareTo(b.$2.target),
+            _Sort.payload => a.$2.payload.compareTo(b.$2.payload),
+            _Sort.hits =>
+              readOnly
+                  ? (count(samples[b.$1]) ?? -1).compareTo(
+                      count(samples[a.$1]) ?? -1,
+                    )
+                  : 0,
+            _Sort.priority => 0,
+          };
+          return comp == 0 ? a.$1.compareTo(b.$1) : comp;
+        });
       }
-      rows.add((index, r));
+      _cacheKey = key;
+      _cachedData = (
+        samples: samples,
+        hasHits: hasHits,
+        rules: rules,
+        types: types,
+        targets: targets,
+        rows: rows,
+      );
     }
-    if (sort != _Sort.priority) {
-      rows.sort((a, b) {
-        final comp = switch (sort) {
-          _Sort.type => a.$2.type.compareTo(b.$2.type),
-          _Sort.target => a.$2.target.compareTo(b.$2.target),
-          _Sort.payload => a.$2.payload.compareTo(b.$2.payload),
-          _Sort.hits =>
-            readOnly
-                ? (count(samples[b.$1]) ?? -1).compareTo(
-                    count(samples[a.$1]) ?? -1,
-                  )
-                : 0,
-          _Sort.priority => 0,
-        };
-        return comp == 0 ? a.$1.compareTo(b.$1) : comp;
-      });
-    }
+    final data = _cachedData!;
+    final samples = data.samples;
+    final hasHits = data.hasHits;
+    final rules = data.rules;
+    final types = data.types;
+    final targets = data.targets;
+    final rows = data.rows;
     final style = TextButton.styleFrom(
       foregroundColor: c.inkBody,
       minimumSize: const Size(44, 44),
@@ -446,8 +486,15 @@ class _RulesListState extends State<RulesList> {
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.escape): () {
-              reset();
-              focus.unfocus();
+              if (focus.hasFocus) {
+                if (search.text.isNotEmpty) {
+                  setState(search.clear);
+                } else {
+                  focus.unfocus();
+                }
+              } else if (search.text.isNotEmpty) {
+                setState(search.clear);
+              }
             },
             const SingleActivator(LogicalKeyboardKey.keyF, control: true):
                 focus.requestFocus,

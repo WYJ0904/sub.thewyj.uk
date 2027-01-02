@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_version.dart';
 import '../models/app_state.dart';
 import '../models/ui_preferences.dart';
 import '../task13/bridge.dart';
@@ -100,7 +101,7 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     Container(
-                      height: 36,
+                      constraints: const BoxConstraints(minHeight: 36),
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         color: c.surfaceSubtle,
@@ -246,7 +247,7 @@ class SettingsScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Meridian 1.0.1',
+                        'Meridian $kMeridianVersionName',
                         style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.ink),
                       ),
                       const SizedBox(height: 2),

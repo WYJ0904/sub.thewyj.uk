@@ -436,6 +436,9 @@ rules:
       expect(session.tunManager.isEnabled, isFalse);
 
       // Restore adapter and re-enable TUN for changed-config test.
+      // (Note: real disconnect in step 3 properly triggered onExternalTunLost
+      // to clear backend _activeTunConfig, fixing OPEN-P1-03.)
+      final tunDisableAfterExternalDrop = backend.tunDisableCalls;
       tunEnv.adapterUp = true;
       expect((await session.toggleTun(autoElevate: false)).success, isTrue);
 
@@ -446,7 +449,7 @@ rules:
       expect(backend.applyCalls, 1);
       expect(backend.lastSelectedMap['PROXY'], 'Node-B');
       expect(backend.stopCalls, 0);
-      expect(backend.tunDisableCalls, 0);
+      expect(backend.tunDisableCalls, tunDisableAfterExternalDrop);
       expect(winInet.disableCalls, 0);
       expect(session.mode, MihomoMode.global);
       expect(session.selectedGroupName, 'PROXY');
@@ -466,7 +469,7 @@ rules:
       expect(session.selectedNodeName, 'Node-B');
       expect(session.systemProxy.appliedByUs, isTrue);
       expect(session.tunManager.isEnabled, isTrue);
-      expect(backend.tunDisableCalls, 0);
+      expect(backend.tunDisableCalls, tunDisableAfterExternalDrop);
       expect(winInet.disableCalls, 0);
     });
   });

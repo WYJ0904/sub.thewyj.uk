@@ -146,7 +146,7 @@ proxy-groups:
     expect(parsedErr.lines, isEmpty);
     expect(parsedErr.errorMessage, isNot(contains('LEAK_ON_PARSE_ERROR_999')));
 
-    const aliasBomb = 'a: &a [SECRET_BOMB_1]\nb: [*a, *a]';
+    const aliasBomb = 'a: &a [SECRET_BOMB_1, *a]\nb: [*a, *a]';
     final bombRes = buildRedactedYamlPreview(aliasBomb);
     expect(bombRes.canPreview, isFalse);
     expect(bombRes.status, YamlPreviewStatus.parseError);

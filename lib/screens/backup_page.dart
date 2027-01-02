@@ -35,11 +35,12 @@ class BackupPage extends StatefulWidget {
   State<BackupPage> createState() => _BackupPageState();
 }
 
-class _BackupPageState extends State<BackupPage> {
+class _BackupPageState extends State<BackupPage> with WidgetsBindingObserver {
   final file = TextEditingController(),
       password = TextEditingController(),
       resource = TextEditingController();
   bool expanded = false;
+  bool showPassword = false;
   List<RecordItem> preview = const [];
   final chosen = <String>{};
   bool snapshot = false;
@@ -70,7 +71,16 @@ class _BackupPageState extends State<BackupPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     checkSnapshot();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && mounted) {
+      password.clear();
+      if (showPassword) setState(() => showPassword = false);
+    }
   }
 
   Future<void> checkSnapshot() async {
@@ -82,6 +92,7 @@ class _BackupPageState extends State<BackupPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     file.dispose();
     password.dispose();
     resource.dispose();
@@ -141,10 +152,13 @@ class _BackupPageState extends State<BackupPage> {
           : t('选择加密备份', 'Choose a backup'),
       filters: [
         if (asset)
-          (label: '资源文件', pattern: '*.txt;*.mrs;*.dat;*.png;*.yaml')
+          (
+            label: t('资源文件', 'Resource files'),
+            pattern: '*.txt;*.mrs;*.dat;*.png;*.yaml',
+          )
         else
           (label: 'Meridian (*.wyj)', pattern: '*.wyj'),
-        (label: '所有文件', pattern: '*.*'),
+        (label: t('所有文件', 'All files'), pattern: '*.*'),
       ],
     );
     if (target == null || !valid) return '';
@@ -160,7 +174,7 @@ class _BackupPageState extends State<BackupPage> {
   Future<String> exportBackup() async {
     final path = file.text.trim();
     final kinds = Set<Kind>.of(selected);
-    if (password.text.length < 12) {
+    if (password.text.runes.length < 12) {
       return t(
         '请填写至少 12 个字符的文件口令。',
         'Use a file passphrase of at least 12 characters.',
@@ -180,6 +194,7 @@ class _BackupPageState extends State<BackupPage> {
         !valid) {
       return '';
     }
+    var succeeded = false;
     try {
       final bytes = await vault.backup(kinds, password.text);
       if (!valid) return '';
@@ -196,9 +211,10 @@ class _BackupPageState extends State<BackupPage> {
         }
         await widget.saveNew(File(path), bytes);
       }
+      succeeded = true;
       return t('已导出加密备份。', 'Encrypted backup exported.');
     } finally {
-      if (mounted) password.clear();
+      if (succeeded && mounted) password.clear();
     }
   }
 
@@ -208,6 +224,7 @@ class _BackupPageState extends State<BackupPage> {
     if (!fromSnapshot && (path.isEmpty || password.text.isEmpty)) {
       return t('请选择文件并填写文件口令。', 'Choose a file and enter its passphrase.');
     }
+    var succeeded = false;
     try {
       final items = fromSnapshot
           ? await vault.previewSnapshot()
@@ -220,6 +237,7 @@ class _BackupPageState extends State<BackupPage> {
         preview = items.where((item) => !item.deleted).toList();
         snapshot = fromSnapshot;
       });
+      succeeded = true;
       return t(
         '已校验 ${preview.length} 项，尚未恢复。',
         'Checked ${preview.length} items. Nothing restored yet.',
@@ -232,7 +250,7 @@ class _BackupPageState extends State<BackupPage> {
               'Cannot open the backup. Check the file and passphrase.',
             );
     } finally {
-      if (mounted) password.clear();
+      if (succeeded && mounted) password.clear();
     }
   }
 
@@ -308,7 +326,7 @@ class _BackupPageState extends State<BackupPage> {
     }) => TextField(
       key: ValueKey('backup-$key'),
       controller: ctrl,
-      obscureText: secret,
+      obscureText: secret && !showPassword,
       enabled: !busy,
       autocorrect: false,
       enableSuggestions: false,
@@ -330,7 +348,22 @@ class _BackupPageState extends State<BackupPage> {
           secret ? Icons.key_outlined : Icons.folder_outlined,
           size: 18,
         ),
-        suffixIcon: !secret && LocalFilePicker.isNativeDialogSupported
+        suffixIcon: secret
+            ? IconButton(
+                tooltip: showPassword
+                    ? t('隐藏口令', 'Hide passphrase')
+                    : t('显示口令', 'Show passphrase'),
+                onPressed: busy
+                    ? null
+                    : () => setState(() => showPassword = !showPassword),
+                icon: Icon(
+                  showPassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                ),
+              )
+            : LocalFilePicker.isNativeDialogSupported
             ? HomeAction(
                 t('选择文件', 'Browse'),
                 Icons.folder_open_outlined,
@@ -473,28 +506,32 @@ class _BackupPageState extends State<BackupPage> {
             ),
           ],
         ),
-        InkWell(
-          key: const ValueKey('backup-resources'),
-          onTap: busy ? null : () => setState(() => expanded = !expanded),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(
-              children: [
-                Icon(Icons.attach_file, size: 19, color: c.inkMuted),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    t('自定义资源文件', 'Resource files'),
-                    style: TextStyle(color: c.inkBody, fontSize: 14),
+        Semantics(
+          button: true,
+          expanded: expanded,
+          child: InkWell(
+            key: const ValueKey('backup-resources'),
+            onTap: busy ? null : () => setState(() => expanded = !expanded),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: [
+                  Icon(Icons.attach_file, size: 19, color: c.inkMuted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      t('自定义资源文件', 'Resource files'),
+                      style: TextStyle(color: c.inkBody, fontSize: 14),
+                    ),
                   ),
-                ),
-                AnimatedRotation(
-                  turns: expanded ? 0.5 : 0,
-                  duration: MeridianMotion.duration(context),
-                  curve: MeridianMotion.curve,
-                  child: Icon(Icons.expand_more, size: 19, color: c.inkMuted),
-                ),
-              ],
+                  AnimatedRotation(
+                    turns: expanded ? 0.5 : 0,
+                    duration: MeridianMotion.duration(context),
+                    curve: MeridianMotion.curve,
+                    child: Icon(Icons.expand_more, size: 19, color: c.inkMuted),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -525,7 +562,15 @@ class _BackupPageState extends State<BackupPage> {
           ),
         ),
         note(
-          t('已选 $available 项可导出。', '$available items available for export.'),
+          available == 0
+              ? t(
+                  '资料库暂无已选数据，请先点击上方「收集本机数据」。',
+                  'No collected items yet. Click "Collect local data" above first.',
+                )
+              : t(
+                  '已选 $available 项可导出。',
+                  '$available items available for export.',
+                ),
         ),
         const SizedBox(height: 8),
         LayoutBuilder(

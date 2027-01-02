@@ -56,7 +56,7 @@ class _LogsScreenState extends State<LogsScreen> {
                 label: '导出归档',
                 compact: true,
                 onPressed: () => widget.state
-                    .notifyMockAction('历史日志导出与归档将在后续版本补齐（FP-064）'),
+                    .notifyMockAction('历史日志导出与归档将在后续版本补齐'),
               ),
             ],
           ),

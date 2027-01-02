@@ -82,7 +82,7 @@ class _NetworkDnsScreenState extends State<NetworkDnsScreen> {
                 Divider(height: 1, color: c.hairline),
                 _Row(
                   title: 'UWP 回环豁免工具',
-                  subtitle: '将在 LIC-02 许可核验后评估替换为 CheckNetIsolation.exe',
+                  subtitle: '可使用 Windows 系统 CheckNetIsolation.exe 管理回环豁免',
                   trailing: MeridianButton(
                     label: '打开',
                     compact: true,
@@ -138,7 +138,7 @@ class _NetworkDnsScreenState extends State<NetworkDnsScreen> {
             ),
           ),
         ] else ...[
-          const SectionHeader(title: 'Android 原生 VPN Service & 分应用代理（CMFA 对齐）'),
+          const SectionHeader(title: 'Android 原生 VPN Service & 分应用代理'),
           const SizedBox(height: 6),
           HairlinePanel(
             padding: EdgeInsets.zero,
@@ -201,7 +201,7 @@ class _NetworkDnsScreenState extends State<NetworkDnsScreen> {
               Divider(height: 1, color: c.hairline),
               _Row(
                 title: 'DNS 遵循分流规则（respect-rules）',
-                subtitle: '注：需关注 FP-002 全局模式下远程 DoH 回环风险',
+                subtitle: '全局模式下远程 DoH 需注意避免代理回环',
                 trailing: Switch(
                   value: _respectRules,
                   onChanged: (v) => setState(() => _respectRules = v),

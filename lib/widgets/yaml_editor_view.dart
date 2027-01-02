@@ -139,6 +139,17 @@ class YamlEditorPanelState extends State<YamlEditorPanel> {
   }
 
   @override
+  void didUpdateWidget(covariant YamlEditorPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      widget.controller.addListener(_onTextChanged);
+      _cachedTextForWidth = '';
+      _runValidation(widget.controller.text);
+    }
+  }
+
+  @override
   void dispose() {
     _debounce?.cancel();
     _editorScroll.removeListener(_syncGutter);
@@ -267,7 +278,7 @@ class YamlEditorPanelState extends State<YamlEditorPanel> {
     }
     widget.controller.selection = TextSelection.collapsed(offset: offset);
     if (_editorScroll.hasClients) {
-      const lineHeight = 18.2;
+      final lineHeight = MediaQuery.textScalerOf(context).scale(12.0) * (18.2 / 12.0);
       if (MediaQuery.disableAnimationsOf(context)) {
         _editorScroll.jumpTo(((clamped-3)*lineHeight).clamp(0.0,_editorScroll.position.maxScrollExtent));
         return;
@@ -404,9 +415,16 @@ class YamlEditorPanelState extends State<YamlEditorPanel> {
               label: '复制',
               icon: Icons.copy,
               compact: true,
-              onPressed: () => Clipboard.setData(
-                ClipboardData(text: widget.controller.text),
-              ),
+              onPressed: () async {
+                await Clipboard.setData(
+                  ClipboardData(text: widget.controller.text),
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('已复制到剪贴板')),
+                  );
+                }
+              },
             ),
           ],
         ),
@@ -426,16 +444,16 @@ class YamlEditorPanelState extends State<YamlEditorPanel> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SizedBox(
-                width: 170,
-                height: 30,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 150, maxWidth: 200, minHeight: 30),
                 child: TextField(
                   controller: _findCtrl,
                   style: monoStyle(context, size: 11.5, color: c.ink),
                   decoration: InputDecoration(
+                    isDense: true,
                     hintText: '查找…',
                     hintStyle: TextStyle(fontSize: 11, color: c.inkMuted),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                     filled: true,
                     fillColor: c.surfaceSubtle,
                     border: OutlineInputBorder(
@@ -445,16 +463,16 @@ class YamlEditorPanelState extends State<YamlEditorPanel> {
                   ),
                 ),
               ),
-              SizedBox(
-                width: 170,
-                height: 30,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 150, maxWidth: 200, minHeight: 30),
                 child: TextField(
                   controller: _replaceCtrl,
                   style: monoStyle(context, size: 11.5, color: c.ink),
                   decoration: InputDecoration(
+                    isDense: true,
                     hintText: '替换为…',
                     hintStyle: TextStyle(fontSize: 11, color: c.inkMuted),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                     filled: true,
                     fillColor: c.surfaceSubtle,
                     border: OutlineInputBorder(
@@ -488,32 +506,35 @@ class YamlEditorPanelState extends State<YamlEditorPanel> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Line number gutter
-                Container(
-                  width: 44,
-                  color: c.surface,
-                  child: ListView.builder(
-                    controller: _gutterScroll,
-                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                    itemCount: lineCount,
-                    itemExtent: 18.2,
-                    itemBuilder: (context, idx) {
-                      final ln = preview is RedactedYamlController?preview.sourceLine(idx+1):idx+1;
-                      final isErr = errorLines.contains(ln);
-                      return Text(
-                        ln?.toString()??'—',
-                        textAlign: TextAlign.right,
-                        style: monoStyle(
-                          context,
-                          size: 11,
-                          color: isErr ? c.danger : c.inkMuted,
-                          weight: isErr ? FontWeight.w700 : FontWeight.w400,
-                        ),
-                      );
-                    },
+                if (!_softWrap) ...[
+                  // Line number gutter (hidden during soft wrap to prevent drift)
+                  Container(
+                    width: 44,
+                    color: c.surface,
+                    child: ListView.builder(
+                      controller: _gutterScroll,
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                      itemCount: lineCount,
+                      itemExtent:
+                          MediaQuery.textScalerOf(context).scale(12.0) * (18.2 / 12.0),
+                      itemBuilder: (context, idx) {
+                        final ln = preview is RedactedYamlController?preview.sourceLine(idx+1):idx+1;
+                        final isErr = errorLines.contains(ln);
+                        return Text(
+                          ln?.toString()??'—',
+                          textAlign: TextAlign.right,
+                          style: monoStyle(
+                            context,
+                            size: 11,
+                            color: isErr ? c.danger : c.inkMuted,
+                            weight: isErr ? FontWeight.w700 : FontWeight.w400,
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
-                Container(width: 1, color: c.hairline),
+                  Container(width: 1, color: c.hairline),
+                ],
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -523,6 +544,7 @@ class YamlEditorPanelState extends State<YamlEditorPanel> {
                       final field = CallbackShortcuts(
                         bindings: {
                           const SingleActivator(LogicalKeyboardKey.tab): _insertTwoSpaces,
+                          const SingleActivator(LogicalKeyboardKey.escape): _editorFocus.unfocus,
                           if(widget.linkedHeight!=null)const SingleActivator(LogicalKeyboardKey.keyF,control:true):openSearch,
                           if(_showSearch)const SingleActivator(LogicalKeyboardKey.f3):_nextMatch,
                         },

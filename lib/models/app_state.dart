@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
-import '../core/app_update_models.dart';
 import '../core/app_update_service.dart';
+import '../core/app_version.dart';
 import '../core/core_session_controller.dart';
 import '../core/mihomo_backend.dart';
 import '../core/mihomo_models.dart';
@@ -75,12 +76,7 @@ class PrototypeState extends ChangeNotifier {
       this.profileManager!.coreSession = coreSession;
       coreSession!.addListener(_onCoreSessionChanged);
       appUpdateService = AppUpdateService(
-        currentVersion: const SemanticAppVersion(
-          major: 1,
-          minor: 0,
-          patch: 1,
-          buildNumber: 20001,
-        ),
+        currentVersion: kMeridianSemanticVersion,
         beforeInstallReleaseTakeover: () async {
           final cs = coreSession;
           if (cs == null) return;
@@ -89,10 +85,22 @@ class PrototypeState extends ChangeNotifier {
           }
           if (Platform.isWindows) {
             if (cs.systemProxy.appliedByUs) {
-              await cs.toggleSystemProxy();
+              final res = await cs.toggleSystemProxy();
+              if (!res.success) {
+                throw StateError(res.message);
+              }
+              if (cs.systemProxy.appliedByUs) {
+                throw StateError('系统代理未能关闭，已取消安装。');
+              }
             }
             if (cs.tunManager.isEnabled) {
-              await cs.toggleTun(autoElevate: false);
+              final res = await cs.toggleTun(autoElevate: false);
+              if (!res.success) {
+                throw StateError(res.message);
+              }
+              if (cs.tunManager.isEnabled) {
+                throw StateError('TUN 虚拟网卡未能关闭，已取消安装。');
+              }
             }
           }
           if (cs.backend.isRunning) {
@@ -165,7 +173,10 @@ class PrototypeState extends ChangeNotifier {
       if (localAppData != null && localAppData.isNotEmpty) {
         return '$localAppData\\Meridian\\runtime';
       }
-      return r'C:\dev\meridian-runtime';
+      if (kDebugMode) {
+        return r'C:\dev\meridian-runtime';
+      }
+      return '${Directory.systemTemp.path}\\Meridian\\runtime';
     }
     if (Platform.isAndroid) {
       final sep = Platform.pathSeparator;
@@ -271,6 +282,16 @@ class PrototypeState extends ChangeNotifier {
 
   String _toastMessage = '';
   String get toastMessage => _toastMessage;
+  Timer? _toastTimer;
+
+  void _setToast(String message) {
+    _toastTimer?.cancel();
+    _toastTimer = null;
+    _toastMessage = message;
+    if (message.isNotEmpty) {
+      _toastTimer = Timer(const Duration(milliseconds: 3500), clearToast);
+    }
+  }
 
   MockRegion? _findRegion(String code) {
     final upper = code.trim().toUpperCase();
@@ -442,7 +463,7 @@ class PrototypeState extends ChangeNotifier {
   void setUiMode(UiMode mode, {bool persist = true}) {
     if (_uiMode == mode) return;
     _uiMode = mode;
-    _toastMessage = '已切换至${mode.label}（连接与代理状态保持不变）';
+    _setToast('已切换至${mode.label}（连接与代理状态保持不变）');
     if (persist) {
       unawaited(_preferencesStore.saveUiMode(mode));
     }
@@ -494,9 +515,11 @@ class PrototypeState extends ChangeNotifier {
     if (_systemProxyEnabled == enabled) return;
     _systemProxyEnabled = enabled;
     _syncDesktopConnectionState();
-    _toastMessage = enabled
-        ? '已开启系统代理（模拟：127.0.0.1:7890）'
-        : '已关闭系统代理（模拟，未改写 WinINet）';
+    _setToast(
+      enabled
+          ? '已开启系统代理（模拟：127.0.0.1:7890）'
+          : '已关闭系统代理（模拟，未改写 WinINet）',
+    );
     notifyListeners();
   }
 
@@ -504,23 +527,27 @@ class PrototypeState extends ChangeNotifier {
     if (_tunEnabled == enabled) return;
     _tunEnabled = enabled;
     _syncDesktopConnectionState();
-    _toastMessage = enabled
-        ? '已开启虚拟网卡 TUN（模拟：$_tunStack）'
-        : '已关闭虚拟网卡 TUN（模拟，未创建网卡）';
+    _setToast(
+      enabled
+          ? '已开启虚拟网卡 TUN（模拟：$_tunStack）'
+          : '已关闭虚拟网卡 TUN（模拟，未创建网卡）',
+    );
     notifyListeners();
   }
 
   void setTunStack(String stack) {
     _tunStack = stack;
-    _toastMessage = 'TUN 协议栈已切换为 $stack（模拟）';
+    _setToast('TUN 协议栈已切换为 $stack（模拟）');
     notifyListeners();
   }
 
   void setSelectedCore(String core) {
     _selectedCore = core;
-    _toastMessage = core == 'mihomo-stable'
-        ? '当前选中默认内核：Mihomo v1.19.34（稳定版）'
-        : '仅原型槽位预览：$core（主线默认仍为官方 Mihomo）';
+    _setToast(
+      core == 'mihomo-stable'
+          ? '当前选中默认内核：Mihomo v1.19.34（稳定版）'
+          : '仅原型槽位预览：$core（主线默认仍为官方 Mihomo）',
+    );
     notifyListeners();
   }
 
@@ -543,7 +570,7 @@ class PrototypeState extends ChangeNotifier {
           reason: '模拟出口验证中…',
         ),
       );
-      _toastMessage = '正在模拟请求 Android VpnService（未建立真实 VPN）';
+      _setToast('正在模拟请求 Android VpnService（未建立真实 VPN）');
       notifyListeners();
       _scheduleSim(const Duration(milliseconds: 500), () {
         final accepted = globeStateMachine.dispatch(
@@ -568,7 +595,7 @@ class PrototypeState extends ChangeNotifier {
       globeStateMachine.dispatch(
         const CoreStatusChangedEvent(GlobeCoreStatus.stopped, reason: 'VPN 已关闭（模拟）'),
       );
-      _toastMessage = '已关闭 VPN 演示态（模拟）';
+      _setToast('已关闭 VPN 演示态（模拟）');
       notifyListeners();
     }
   }
@@ -629,7 +656,7 @@ class PrototypeState extends ChangeNotifier {
         OutboundMode.direct => MihomoMode.direct,
       };
       _outboundMode = mode;
-      _toastMessage = '正在切换出站模式：${mode.label}';
+      _setToast('正在切换出站模式：${mode.label}');
       unawaited(coreSession!.setOutboundMode(mMode));
       notifyListeners();
       return;
@@ -637,13 +664,13 @@ class PrototypeState extends ChangeNotifier {
     if (_outboundMode == mode) return;
     _outboundMode = mode;
     globeStateMachine.dispatch(OutboundModeChangedEvent(_mapMode(mode)));
-    _toastMessage = '已切换代理模式：${mode.label}（模拟）';
+    _setToast('已切换代理模式：${mode.label}（模拟）');
     notifyListeners();
   }
 
   void setActiveSubscription(int index) {
     _activeSubscriptionIndex = index.clamp(0, kMockSubscriptions.length - 1);
-    _toastMessage = '已切换订阅配置：${activeSubscription.name}（模拟）';
+    _setToast('已切换订阅配置：${activeSubscription.name}（模拟）');
     notifyListeners();
   }
 
@@ -744,7 +771,7 @@ class PrototypeState extends ChangeNotifier {
         reason: '正在验证新出口（模拟 tx#$txId）',
       ),
     );
-    _toastMessage = '正在切换至 ${target?.name ?? normalized}（模拟验证中…）';
+    _setToast('正在切换至 ${target?.name ?? normalized}（模拟验证中…）');
     notifyListeners();
 
     // Step 2: Simulated ExitVerifiedEvent matching txId commits new flag + 360° spin.
@@ -931,11 +958,13 @@ class PrototypeState extends ChangeNotifier {
   }
 
   void notifyMockAction(String message) {
-    _toastMessage = message;
+    _setToast(message);
     notifyListeners();
   }
 
   void clearToast() {
+    _toastTimer?.cancel();
+    _toastTimer = null;
     if (_toastMessage.isEmpty) return;
     _toastMessage = '';
     notifyListeners();
@@ -944,6 +973,8 @@ class PrototypeState extends ChangeNotifier {
   @override
   void dispose() {
     _ticker?.cancel();
+    _toastTimer?.cancel();
+    _toastTimer = null;
     _cancelAllSimTimers();
     appUpdateService?.dispose();
     profileManager?.dispose();
@@ -953,6 +984,10 @@ class PrototypeState extends ChangeNotifier {
       coreSession!.dispose();
       if (backend is FlClashCoreDesktopBackend) {
         backend.dispose();
+      } else {
+        try {
+          (backend as dynamic).dispose();
+        } on NoSuchMethodError catch (_) {}
       }
     }
     globeStateMachine.dispose();

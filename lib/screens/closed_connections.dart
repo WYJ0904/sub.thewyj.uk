@@ -66,9 +66,7 @@ class _HistoryRow extends StatelessWidget {
     final value = subtle.copyWith(color: c.inkBody, fontSize: 13);
     final raw = item.domain;
     final address =
-        mask &&
-            (raw.contains(':') ||
-                RegExp(r'^(?:\d{1,3}\.){3}\d{1,3}$').hasMatch(raw))
+        mask && (raw.contains(':') || _connIpv4Re.hasMatch(raw))
         ? maskIpAddress(raw)
         : raw;
     final host = item.port.isEmpty ? address : '$address:${item.port}';

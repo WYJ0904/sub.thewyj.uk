@@ -60,6 +60,7 @@ Future<void> showDebugPanel(
                       const SimDataBadge(compact: true),
                       const Spacer(),
                       IconButton(
+                        tooltip: '关闭',
                         visualDensity: VisualDensity.compact,
                         onPressed: () => Navigator.of(context).pop(),
                         icon: Icon(Icons.close, size: 18, color: c.inkMuted),
@@ -552,25 +553,29 @@ class _RuntimePanelState extends State<_RealDebugPanelBody> {
                 );
               },
             ),
-            InkWell(
-              key: const ValueKey('runtime-details'),
-              onTap: () => setState(() => details = !details),
-              child: SizedBox(
-                height: 46,
-                child: Row(
-                  children: [
-                    Expanded(child: Text('进程与事件详情', style: subdued)),
-                    AnimatedRotation(
-                      turns: details ? 0.5 : 0,
-                      duration: MeridianMotion.duration(context),
-                      curve: MeridianMotion.curve,
-                      child: Icon(
-                        Icons.expand_more,
-                        color: c.inkMuted,
-                        size: 18,
+            Semantics(
+              button: true,
+              expanded: details,
+              child: InkWell(
+                key: const ValueKey('runtime-details'),
+                onTap: () => setState(() => details = !details),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 46),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('进程与事件详情', style: subdued)),
+                      AnimatedRotation(
+                        turns: details ? 0.5 : 0,
+                        duration: MeridianMotion.duration(context),
+                        curve: MeridianMotion.curve,
+                        child: Icon(
+                          Icons.expand_more,
+                          color: c.inkMuted,
+                          size: 18,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

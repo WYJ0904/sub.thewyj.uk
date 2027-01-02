@@ -137,8 +137,13 @@ class StandardFlagTextureProvider implements FlagTextureProvider {
     }
     _cache[key] = image;
     while (_cache.length > maxCachedTextures) {
-      final oldestKey = _cache.keys.first;
-      final oldest = _cache.remove(oldestKey);
+      // Pin LOADING so active globes never hold a disposed placeholder image.
+      final candidate = _cache.keys.firstWhere(
+        (k) => k != 'LOADING',
+        orElse: () => '',
+      );
+      if (candidate.isEmpty) break;
+      final oldest = _cache.remove(candidate);
       _evictions += 1;
       if (oldest != null) {
         Future<void>.delayed(const Duration(seconds: 2), () {
@@ -329,6 +334,7 @@ class StandardFlagTextureProvider implements FlagTextureProvider {
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(c.dx - tp.width / 2, c.dy - tp.height / 2));
+    tp.dispose();
   }
 
   void _paintOffline(Canvas canvas) {

@@ -231,6 +231,10 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
   int _activeMixedPort = IsolatedCoreConfig.defaultMixedPort;
   MihomoMode _activeMode = MihomoMode.rule;
   Map<String, dynamic>? _activeTunConfig;
+  Map<String, String> _lastAppliedSelectedMap = const {};
+  int _tmpSeq = 0;
+
+  static const int _maxSpilledResponseBytes = 16 * 1024 * 1024;
 
   /// Active Meridian-managed TUN config preserved across subscription reloads.
   Map<String, dynamic>? get activeTunConfig =>
@@ -298,7 +302,42 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         statusText: '桌面端网络可用',
       );
 
+  static bool _isContainedInDir(String candidatePath, String rootDirPath) {
+    try {
+      final rootResolved = Directory(rootDirPath)
+          .resolveSymbolicLinksSync()
+          .replaceAll('\\', '/');
+      final candResolved = File(candidatePath)
+          .resolveSymbolicLinksSync()
+          .replaceAll('\\', '/');
+      final rootNorm = rootResolved.endsWith('/') ? rootResolved : '$rootResolved/';
+      if (Platform.isWindows) {
+        return candResolved.toLowerCase().startsWith(rootNorm.toLowerCase());
+      }
+      return candResolved.startsWith(rootNorm);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _atomicWriteFile(File target, String content) async {
+    await target.parent.create(recursive: true);
+    final tmp = File(
+      '${target.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_${++_tmpSeq}.tmp',
+    );
+    try {
+      await tmp.writeAsString(content, flush: true);
+      await tmp.rename(target.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
   String _resolveCoreExecutable(IsolatedCoreConfig config) {
+    final installDir = File(Platform.resolvedExecutable).parent.path;
     final candidates = <String>[
       if (config.coreExecutablePath != null &&
           config.coreExecutablePath!.isNotEmpty)
@@ -306,18 +345,30 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       if (_defaultCorePath != null && _defaultCorePath.isNotEmpty)
         _defaultCorePath,
       // Adjacent to app executable in portable/release bundles.
-      '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}MeridianCore.exe',
-      '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}FlClashCore.exe',
-      // Dev-time locked build location (exact FlClash v0.9.5 / Mihomo v1.19.34).
-      r'C:\dev\meridian-win-stage\MeridianCore.exe',
-      r'C:\dev\flclash-portable-test\FlClashCore.exe',
+      '$installDir${Platform.pathSeparator}MeridianCore.exe',
+      if (kDebugMode) '$installDir${Platform.pathSeparator}FlClashCore.exe',
+      // Dev-time locked build location (NEVER used in release builds, CWE-426).
+      if (kDebugMode) r'C:\dev\meridian-win-stage\MeridianCore.exe',
+      if (kDebugMode) r'C:\dev\flclash-portable-test\FlClashCore.exe',
     ];
     for (final path in candidates) {
-      if (File(path).existsSync()) return path;
+      final f = File(path);
+      if (!f.existsSync()) continue;
+      // In release mode, enforce that default adjacent resolution cannot escape
+      // the install directory via symlinks or junctions.
+      if (!kDebugMode &&
+          config.coreExecutablePath == null &&
+          _defaultCorePath == null &&
+          !_isContainedInDir(path, installDir)) {
+        continue;
+      }
+      return path;
     }
     throw MihomoCoreException(
       'core_not_found',
-      '未找到已锁定的 Mihomo 内核文件（已检查：${candidates.join("；")}）',
+      kDebugMode
+          ? '未找到已锁定的 Mihomo 内核文件（已检查：${candidates.join("；")}）'
+          : '未找到安装目录内的 MeridianCore.exe 内核文件，请重新安装或检查程序完整性',
     );
   }
 
@@ -328,8 +379,9 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
     final sources = [
       '$exeDir${Platform.pathSeparator}geo',
       '$exeDir${Platform.pathSeparator}data${Platform.pathSeparator}flutter_assets${Platform.pathSeparator}assets${Platform.pathSeparator}data',
-      r'C:\dev\meridian-geo-v1',
-      r'C:\dev\flclash-portable-test\data\flutter_assets\assets\data',
+      if (kDebugMode) r'C:\dev\meridian-geo-v1',
+      if (kDebugMode)
+        r'C:\dev\flclash-portable-test\data\flutter_assets\assets\data',
     ];
     String? sourceDir;
     for (final s in sources) {
@@ -348,6 +400,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       final src = File('$sourceDir${Platform.pathSeparator}$name');
       final dst = File('$homeDir${Platform.pathSeparator}$name');
       if (src.existsSync() && !dst.existsSync()) {
+        if (!kDebugMode && !_isContainedInDir(src.path, exeDir)) continue;
         await src.copy(dst.path);
       }
     }
@@ -371,14 +424,20 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         '内核正在启动中，请勿重复操作',
       );
     }
-    if (_running) {
-      await stop();
-    }
+    // Set `_starting` synchronously BEFORE awaiting `stop()` so concurrent
+    // calls cannot race through startup.
     _starting = true;
     _stopping = false;
-    _status.add(CoreLifecycleStatus.starting);
-
     try {
+      if (_running) {
+        await stop();
+        if (_stopping) {
+          throw const MihomoCoreException('stopped', '启动已被停止请求中断');
+        }
+      }
+      _stopping = false;
+      _status.add(CoreLifecycleStatus.starting);
+
       final coreExe = _resolveCoreExecutable(config);
       final homeDir = Directory(config.homeDir);
       if (!homeDir.existsSync()) {
@@ -395,7 +454,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         if (!await userFile.exists()) {
           throw MihomoCoreException(
             'config_missing',
-            '配置文件不存在：${userFile.path}',
+            '配置文件不存在：${LogRedactor.sanitizeError(userFile.path)}',
           );
         }
         final rawYaml = await userFile.readAsString();
@@ -404,23 +463,14 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
           mixedPort: config.mixedPort,
           mode: initialMode,
         );
-        final tmp = File(
-          '${runtimeConfigFile.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}.tmp',
-        );
-        try {
-          await tmp.writeAsString(sanitized, flush: true);
-          await tmp.rename(runtimeConfigFile.path);
-        } catch (_) {
-          if (await tmp.exists()) await tmp.delete();
-          rethrow;
-        }
+        await _atomicWriteFile(runtimeConfigFile, sanitized);
       } else if (!await runtimeConfigFile.exists()) {
-        await runtimeConfigFile.writeAsString(
+        await _atomicWriteFile(
+          runtimeConfigFile,
           IsolatedCoreConfig.buildIsolatedTestConfigYaml(
             mixedPort: config.mixedPort,
             mode: initialMode.apiValue,
           ),
-          flush: true,
         );
       }
 
@@ -429,6 +479,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       _activeMixedPort = config.mixedPort;
       _activeMode = initialMode;
       _activeTunConfig = null;
+      _lastAppliedSelectedMap = Map<String, String>.from(selectedMap);
 
       final csprng = math.Random.secure();
       final randHex = List.generate(
@@ -460,6 +511,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         runInShell: false,
       );
       _process = proc;
+      pipe.setExpectedClientPid(proc.pid);
       proc.stdout.transform(utf8.decoder).listen((chunk) {
         final text = chunk.trim();
         if (text.isNotEmpty) _emitLog('info', LogRedactor.redact(text));
@@ -519,9 +571,12 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         'Meridian Core 已在隔离环境启动（PID=${proc.pid}，端口=127.0.0.1:${config.mixedPort}，TUN=关闭，系统代理=未接管）',
       );
     } catch (e) {
+      final wasStopping = _stopping;
       _starting = false;
       await _cleanupResources();
-      _status.add(CoreLifecycleStatus.error);
+      if (!wasStopping) {
+        _status.add(CoreLifecycleStatus.error);
+      }
       if (e is MihomoCoreException) rethrow;
       throw MihomoCoreException('start_failed', LogRedactor.sanitizeError(e));
     }
@@ -799,6 +854,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
     final homeDir = _activeHomeDir!;
     final target = File('$homeDir${Platform.pathSeparator}config.yaml');
     final previousYaml = target.existsSync() ? await target.readAsString() : null;
+    final previousSelectedMap = Map<String, String>.from(_lastAppliedSelectedMap);
     final normPrev = previousYaml?.replaceAll('\r\n', '\n').trim();
     final normNext = sanitized.replaceAll('\r\n', '\n').trim();
 
@@ -810,7 +866,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
     }
 
     final candidate = File('$homeDir${Platform.pathSeparator}config.validate.yaml');
-    await candidate.writeAsString(sanitized, flush: true);
+    await _atomicWriteFile(candidate, sanitized);
 
     try {
       final errMsg = await _invoke<String?>(
@@ -828,7 +884,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
           sanitized,
         );
         if (hotPatch != null) {
-          await target.writeAsString(sanitized, flush: true);
+          await _atomicWriteFile(target, sanitized);
           if (hotPatch.isNotEmpty) {
             await _invoke<dynamic>('config.update', hotPatch);
           }
@@ -841,7 +897,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       // 3. Full setup required (proxies/groups/rules/dns changed): back up previous
       // target YAML and roll back if Go `config.setup` rejects (Go otherwise falls
       // back to empty DefaultRawConfig with tun=false!).
-      await target.writeAsString(sanitized, flush: true);
+      await _atomicWriteFile(target, sanitized);
       try {
         await _invoke<dynamic>('config.setup', {
           'selected-map': selectedMap,
@@ -854,10 +910,10 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         });
       } catch (e) {
         if (previousYaml != null) {
-          await target.writeAsString(previousYaml, flush: true);
+          await _atomicWriteFile(target, previousYaml);
           try {
             await _invoke<dynamic>('config.setup', {
-              'selected-map': selectedMap,
+              'selected-map': previousSelectedMap,
               'options': {
                 'test-url': 'https://www.gstatic.com/generate_204',
                 'skip-cert-verify': false,
@@ -865,9 +921,13 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
                 'mitm-capture': false,
               },
             });
-            if (preservedTun != null && preservedTun['enable'] == true) {
-              await _invoke<dynamic>('config.update', {'tun': preservedTun});
-            }
+            await _invoke<dynamic>('config.update', {
+              'mixed-port': _activeMixedPort,
+              'allow-lan': false,
+              'mode': _activeMode.apiValue,
+              if (preservedTun != null && preservedTun['enable'] == true)
+                'tun': preservedTun,
+            });
           } catch (_) {}
         }
         rethrow;
@@ -883,12 +943,13 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
         postPatch['tun'] = preservedTun;
       }
       await _invoke<dynamic>('config.update', postPatch);
+      _lastAppliedSelectedMap = Map<String, String>.from(selectedMap);
       _activeConfigPath = configYamlPath;
       _emitLog(
         'info',
         preservedTun != null && preservedTun['enable'] == true
-            ? '已加载并校验配置文件（保留当前模式、节点与 TUN 状态）：$configYamlPath'
-            : '已加载并校验配置文件：$configYamlPath',
+            ? '已加载并校验配置文件（保留当前模式、节点与 TUN 状态）：${LogRedactor.sanitizeError(configYamlPath)}'
+            : '已加载并校验配置文件：${LogRedactor.sanitizeError(configYamlPath)}',
       );
     } finally {
       try {
@@ -943,6 +1004,10 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       throw MihomoCoreException('select_failed', message);
     }
     final changed = raw['changed'] == true;
+    if (changed) {
+      _lastAppliedSelectedMap = Map<String, String>.from(_lastAppliedSelectedMap)
+        ..[groupName] = proxyName;
+    }
     _emitLog('info', '代理组切换：$groupName → $proxyName (changed=$changed)');
     return changed;
   }
@@ -1189,6 +1254,15 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
     if (patch['mixed-port'] is int) {
       _activeMixedPort = patch['mixed-port'] as int;
     }
+    final tunPatch = patch['tun'];
+    if (tunPatch is Map) {
+      final map = Map<String, dynamic>.from(tunPatch);
+      if (map['enable'] == true) {
+        _activeTunConfig = map;
+      } else if (map['enable'] == false) {
+        _activeTunConfig = null;
+      }
+    }
     final safeKeys = patch.keys.toList()..sort();
     _emitLog('info', '已热更新配置字段：${safeKeys.join(", ")}');
   }
@@ -1210,6 +1284,111 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
     }
   }
 
+  static bool _isLoopbackControllerAddr(String rawAddr) {
+    final addr = rawAddr.trim().toLowerCase();
+    if (addr.isEmpty) return true;
+    if (addr.startsWith('unix:') || addr.startsWith('pipe:')) return false;
+    String host = addr;
+    if (addr.startsWith('[')) {
+      final close = addr.indexOf(']');
+      if (close < 0) return false;
+      host = addr.substring(1, close);
+    } else {
+      final colon = addr.lastIndexOf(':');
+      if (colon > 0) host = addr.substring(0, colon);
+    }
+    return host == '127.0.0.1' || host == '::1' || host == 'localhost';
+  }
+
+  /// Validates YAML invariants for `applyConfigExact()` using parsed YAML
+  /// (never regexes): rejects non-loopback controllers lacking a strong secret,
+  /// strips unauthorized `tun.enable: true`, and preserves `_activeMode` &
+  /// Meridian-owned `_activeTunConfig`.
+  static ({String yaml, int? mixedPort, String? ctrlAddr, String? ctrlSecret})
+  _enforceExactConfigSafety(
+    String rawYaml, {
+    required MihomoMode activeMode,
+    required Map<String, dynamic>? activeTunConfig,
+  }) {
+    final normalized = rawYaml.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final YamlNode node;
+    try {
+      node = safeLoadYamlNode(normalized);
+    } on YamlException catch (e) {
+      throw MihomoCoreException(
+        'config_invalid',
+        'YAML 语法错误：${LogRedactor.sanitizeError(e.message)}',
+      );
+    } on FormatException catch (e) {
+      throw MihomoCoreException(
+        'config_invalid',
+        LogRedactor.sanitizeError(e.message),
+      );
+    }
+    if (node is! YamlMap) {
+      throw const MihomoCoreException('config_invalid', '配置文件根节点必须是 YAML 映射对象');
+    }
+
+    final secretRaw = node['secret']?.toString().trim() ?? '';
+    for (final ctrlKey in const [
+      'external-controller',
+      'external-controller-tls',
+      'external-controller-unix',
+      'external-controller-pipe',
+    ]) {
+      final ctrlVal = node[ctrlKey]?.toString().trim() ?? '';
+      if (ctrlVal.isEmpty) continue;
+      final isLocal =
+          ctrlKey == 'external-controller' && _isLoopbackControllerAddr(ctrlVal);
+      if (!isLocal && secretRaw.length < 16) {
+        throw MihomoCoreException(
+          'config_unsafe',
+          '拒绝绑定非回环控制接口 ($ctrlKey)：必须同时配置至少 16 字符的 secret',
+        );
+      }
+    }
+
+    final editor = YamlEditor(normalized);
+    editor.update(['mode'], activeMode.apiValue);
+
+    final rawTun = node['tun'];
+    final ownsTun = activeTunConfig != null && activeTunConfig['enable'] == true;
+    if (ownsTun) {
+      final mergedTun = Map<String, dynamic>.from(activeTunConfig);
+      if (rawTun is YamlMap) {
+        for (final entry in rawTun.entries) {
+          final k = entry.key.toString();
+          if (k != 'enable') {
+            mergedTun[k] = _yamlNodeToPlain(entry.value);
+          }
+        }
+      }
+      mergedTun['enable'] = true;
+      editor.update(['tun'], mergedTun);
+    } else if (rawTun is YamlMap && rawTun['enable'] == true) {
+      editor.update(['tun', 'enable'], false);
+    }
+
+    final mixedRaw = node['mixed-port'];
+    final mixedPort = mixedRaw is int
+        ? mixedRaw
+        : int.tryParse(mixedRaw?.toString().trim() ?? '');
+    final ctrlAddr = node.containsKey('external-controller')
+        ? (node['external-controller']?.toString().trim() ?? '')
+        : null;
+    final ctrlSecret =
+        node.containsKey('secret') ? (node['secret']?.toString().trim() ?? '') : null;
+
+    return (
+      yaml: editor.toString(),
+      mixedPort: (mixedPort != null && mixedPort > 0 && mixedPort <= 65535)
+          ? mixedPort
+          : null,
+      ctrlAddr: ctrlAddr,
+      ctrlSecret: ctrlSecret,
+    );
+  }
+
   @override
   Future<void> applyConfigExact({
     required String configYamlPath,
@@ -1218,16 +1397,29 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
     _requireRunning();
     final source = File(configYamlPath);
     if (!source.existsSync()) {
-      throw MihomoCoreException('config_missing', '配置文件不存在：$configYamlPath');
+      throw MihomoCoreException(
+        'config_missing',
+        '配置文件不存在：${LogRedactor.sanitizeError(configYamlPath)}',
+      );
     }
     final raw = await source.readAsString();
+    final preservedTun = _activeTunConfig == null
+        ? null
+        : Map<String, dynamic>.from(_activeTunConfig!);
+    final checked = _enforceExactConfigSafety(
+      raw,
+      activeMode: _activeMode,
+      activeTunConfig: preservedTun,
+    );
+
     final homeDir = _activeHomeDir!;
     final target = File('$homeDir${Platform.pathSeparator}config.yaml');
     final candidate = File(
       '$homeDir${Platform.pathSeparator}config.exact.validate.${DateTime.now().microsecondsSinceEpoch}.yaml',
     );
     final previousYaml = target.existsSync() ? await target.readAsString() : null;
-    await candidate.writeAsString(raw, flush: true);
+    final previousSelectedMap = Map<String, String>.from(_lastAppliedSelectedMap);
+    await _atomicWriteFile(candidate, checked.yaml);
 
     try {
       final errMsg = await _invoke<String?>(
@@ -1237,7 +1429,7 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
       if (errMsg != null && errMsg.trim().isNotEmpty) {
         throw MihomoCoreException('config_invalid', '配置校验失败：$errMsg');
       }
-      await target.writeAsString(raw, flush: true);
+      await _atomicWriteFile(target, checked.yaml);
       try {
         await _invoke<dynamic>('config.setup', {
           'selected-map': selectedMap,
@@ -1249,12 +1441,12 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
           },
         });
       } catch (e) {
-        // Restore previous working runtime config on apply failure.
+        // Restore previous working runtime config & selections on apply failure.
         if (previousYaml != null) {
-          await target.writeAsString(previousYaml, flush: true);
+          await _atomicWriteFile(target, previousYaml);
           try {
             await _invoke<dynamic>('config.setup', {
-              'selected-map': selectedMap,
+              'selected-map': previousSelectedMap,
               'options': {
                 'test-url': 'https://www.gstatic.com/generate_204',
                 'skip-cert-verify': false,
@@ -1262,31 +1454,32 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
                 'mitm-capture': false,
               },
             });
+            await _invoke<dynamic>('config.update', {
+              'mixed-port': _activeMixedPort,
+              'mode': _activeMode.apiValue,
+              if (preservedTun != null && preservedTun['enable'] == true)
+                'tun': preservedTun,
+            });
           } catch (_) {}
         }
         rethrow;
       }
-      final mixedMatch = RegExp(r'^mixed-port\s*:\s*(\d+)', multiLine: true).firstMatch(raw);
-      if (mixedMatch != null) {
-        final p = int.tryParse(mixedMatch.group(1)!);
-        if (p != null && p > 0) _activeMixedPort = p;
+
+      if (checked.mixedPort != null) {
+        _activeMixedPort = checked.mixedPort!;
       }
+      final postPatch = <String, dynamic>{
+        'mode': _activeMode.apiValue,
+        if (preservedTun != null && preservedTun['enable'] == true)
+          'tun': preservedTun,
+      };
+      await _invoke<dynamic>('config.update', postPatch);
+
       // FlClashCore's `config.setup` does not call `route.ReCreateServer`;
       // invoke `config.update` explicitly so external-controller/secret bind live.
-      final ctrlMatch = RegExp(
-        r'''^external-controller\s*:\s*["']?([^"'\r\n]*)["']?''',
-        multiLine: true,
-      ).firstMatch(raw);
-      final secretMatch = RegExp(
-        r'''^secret\s*:\s*["']?([^"'\r\n]*)["']?''',
-        multiLine: true,
-      ).firstMatch(raw);
-      if (ctrlMatch != null || secretMatch != null) {
-        final ctrlAddr = ctrlMatch?.group(1)!.trim() ?? '';
-        final ctrlSecret = secretMatch?.group(1)!.trim() ?? '';
-        // `patchController` early-returns when addr+secret already match `currentConfig`,
-        // and `route.ReCreateServer` runs asynchronously in a goroutine; wait briefly
-        // between clearing and re-binding so the stop goroutine cannot close the new listener.
+      if (checked.ctrlAddr != null || checked.ctrlSecret != null) {
+        final ctrlAddr = checked.ctrlAddr ?? '';
+        final ctrlSecret = checked.ctrlSecret ?? '';
         if (ctrlAddr.isNotEmpty) {
           await _invoke<dynamic>('config.update', {'external-controller': ''});
           await Future<void>.delayed(const Duration(milliseconds: 120));
@@ -1296,8 +1489,9 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
           'secret': ctrlSecret,
         });
       }
+      _lastAppliedSelectedMap = Map<String, String>.from(selectedMap);
       _activeConfigPath = configYamlPath;
-      _emitLog('info', '已通过内核校验并重载完整配置（保留所有扩展字段）');
+      _emitLog('info', '已通过内核校验并重载完整配置（保留所有安全扩展字段）');
     } finally {
       try {
         if (candidate.existsSync()) await candidate.delete();
@@ -1430,10 +1624,15 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
   }
 
   void _enqueueAsyncFrame(Uint8List bytes, {String? spilledFilePath}) {
+    final homeDir = _activeHomeDir;
     _pendingAsyncFrameCount++;
     _frameQueue = _frameQueue.then((_) async {
       try {
-        final envelope = await _decodeFrameOffThread(bytes, spilledFilePath);
+        final envelope = await _decodeFrameOffThread(
+          bytes,
+          spilledFilePath,
+          homeDir,
+        );
         if (envelope != null) {
           _dispatchDecodedEnvelope(envelope);
         }
@@ -1446,23 +1645,66 @@ class FlClashCoreDesktopBackend implements MihomoBackend, GeoUpdateEventSource {
   }
 
   /// Static helper guarantees the `Isolate.run` closure NEVER captures `this`.
+  /// Strictly enforces canonical containment inside `<homeDir>\responses\`,
+  /// enforces a 16 MiB size cap, and deletes spilled files in `finally`.
   static Future<Map<String, dynamic>?> _decodeFrameOffThread(
     Uint8List bytes,
     String? spilledFilePath,
+    String? homeDir,
   ) {
     return Isolate.run<Map<String, dynamic>?>(() async {
+      Future<Map<String, dynamic>?> readSpilled(String fp) async {
+        if (homeDir == null || homeDir.isEmpty) {
+          throw const MihomoCoreException(
+            'spill_denied',
+            '拒绝读取未绑定 homeDir 的溢写响应文件',
+          );
+        }
+        final responsesDir =
+            Directory('$homeDir${Platform.pathSeparator}responses');
+        final file = File(fp);
+        final rootResolved = responsesDir
+            .resolveSymbolicLinksSync()
+            .replaceAll('\\', '/');
+        final fileResolved =
+            file.resolveSymbolicLinksSync().replaceAll('\\', '/');
+        final rootPrefix =
+            rootResolved.endsWith('/') ? rootResolved : '$rootResolved/';
+        final inside = Platform.isWindows
+            ? fileResolved.toLowerCase().startsWith(rootPrefix.toLowerCase())
+            : fileResolved.startsWith(rootPrefix);
+        if (!inside) {
+          throw const MihomoCoreException(
+            'spill_denied',
+            '拒绝读取越界溢写响应文件',
+          );
+        }
+        try {
+          final stat = await file.stat();
+          if (stat.size > _maxSpilledResponseBytes) {
+            throw const MihomoCoreException(
+              'spill_too_large',
+              '溢写响应文件超过 16 MiB 安全上限',
+            );
+          }
+          final content = await file.readAsString();
+          final decoded = jsonDecode(content);
+          return decoded is Map<String, dynamic> ? decoded : null;
+        } finally {
+          try {
+            if (await file.exists()) await file.delete();
+          } catch (_) {}
+        }
+      }
+
       if (spilledFilePath != null && spilledFilePath.isNotEmpty) {
-        final content = await File(spilledFilePath).readAsString();
-        final decoded = jsonDecode(content);
-        return decoded is Map<String, dynamic> ? decoded : null;
+        return readSpilled(spilledFilePath);
       }
       final decoded = jsonDecode(utf8.decode(bytes));
       if (decoded is! Map<String, dynamic>) return null;
       final fp = decoded['file'] as String?;
       if (fp != null && fp.isNotEmpty) {
-        final content = await File(fp).readAsString();
-        final spilled = jsonDecode(content);
-        return spilled is Map<String, dynamic> ? spilled : null;
+        return readSpilled(fp);
       }
       return decoded;
     });
@@ -1783,6 +2025,13 @@ class UnsupportedPlatformMihomoBackend
     // Even without a bundled Android AAR, normal direct network exit verification
     // can still run via mature public IP sources!
     return probeDirectHttpExit(timeout: timeout);
+  }
+
+  void dispose() {
+    unawaited(_logs.close());
+    unawaited(_status.close());
+    unawaited(_dnsQueries.close());
+    unawaited(_geoUpdates.close());
   }
 }
 

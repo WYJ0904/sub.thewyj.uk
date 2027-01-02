@@ -26,17 +26,34 @@ class WebDavPage extends StatefulWidget {
   State<WebDavPage> createState() => _WebDavPageState();
 }
 
-class _WebDavPageState extends State<WebDavPage> {
+class _WebDavPageState extends State<WebDavPage> with WidgetsBindingObserver {
   SettingsHub get hub => widget.hub;
   String t(String zh, String en) => widget.english ? en : zh;
   String value(String key) => widget.field(key).text;
   String? problem;
   late bool showFields;
+  final _revealed = <String>{};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     showFields = hub.cloud == null || value('url').isNotEmpty;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && mounted) {
+      widget.field('password').clear();
+      widget.field('phrase').clear();
+      if (_revealed.isNotEmpty) setState(_revealed.clear);
+    }
   }
 
   void invalidate() {
@@ -88,7 +105,7 @@ class _WebDavPageState extends State<WebDavPage> {
         '请填写有效的用户名和 WebDAV 密码。',
         'Enter a valid username and WebDAV password.',
       );
-    } else if (phrase.length < 12) {
+    } else if (phrase.runes.length < 12) {
       error = t(
         '加密口令至少需要 12 个字符。',
         'Use at least 12 characters for the passphrase.',
@@ -108,7 +125,15 @@ class _WebDavPageState extends State<WebDavPage> {
       owner.perform(() async {
         final WebDav client;
         try {
-          client = WebDav(vault, uri, folder, user, password, phrase);
+          client = WebDav(
+            vault,
+            uri,
+            folder,
+            user,
+            password,
+            phrase,
+            english: widget.english,
+          );
         } catch (_) {
           return invalid;
         }
@@ -170,7 +195,7 @@ class _WebDavPageState extends State<WebDavPage> {
           autocorrect: false,
           enableSuggestions: false,
           enableIMEPersonalizedLearning: false,
-          obscureText: secret,
+          obscureText: secret && !_revealed.contains(id),
           keyboardType: id == 'url'
               ? TextInputType.url
               : secret
@@ -185,6 +210,25 @@ class _WebDavPageState extends State<WebDavPage> {
             filled: true,
             fillColor: c.surfaceSubtle,
             prefixIcon: Icon(icon, size: 18, color: c.inkMuted),
+            suffixIcon: secret
+                ? IconButton(
+                    tooltip: _revealed.contains(id)
+                        ? t('隐藏', 'Hide')
+                        : t('显示', 'Show'),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            if (!_revealed.add(id)) _revealed.remove(id);
+                          }),
+                    icon: Icon(
+                      _revealed.contains(id)
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                      color: c.inkMuted,
+                    ),
+                  )
+                : null,
             hintStyle: TextStyle(fontSize: 14, color: c.inkMuted),
             hintText: hint,
             contentPadding: const EdgeInsets.symmetric(
@@ -313,6 +357,26 @@ class _WebDavPageState extends State<WebDavPage> {
               'Testing checks access only. The first sync reads existing data or creates the folder and encrypted file on the server.',
             ),
           ),
+          if (hub.cloud != null) ...[
+            Builder(
+              builder: (_) {
+                final u = Uri.tryParse(value('url').trim());
+                final f = value('folder').trim();
+                final host = u != null && u.host.isNotEmpty
+                    ? '${u.scheme}://${u.host}${u.hasPort ? ":${u.port}" : ""}'
+                    : '';
+                final summary = [
+                  if (host.isNotEmpty) host,
+                  if (f.isNotEmpty) f,
+                ].join('  ·  ');
+                if (summary.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(summary, style: note),
+                );
+              },
+            ),
+          ],
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(

@@ -87,12 +87,13 @@ class _RequestsScreenState extends State<RequestsScreen> {
           const SizedBox(height: 10),
           LayoutBuilder(
             builder: (context, constraints) {
-              final search = SizedBox(
-                height: 34,
+              final search = ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 34),
                 child: TextField(
                   onChanged: (v) => setState(() => _query = v),
                   style: TextStyle(fontSize: 13, color: c.ink),
                   decoration: InputDecoration(
+                    isDense: true,
                     hintText: '过滤域名、规则或出口链路',
                     hintStyle: TextStyle(fontSize: 12.5, color: c.inkMuted),
                     prefixIcon: Icon(
@@ -102,7 +103,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                     ),
                     filled: true,
                     fillColor: c.surface,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(MeridianRadii.sm),
                       borderSide: BorderSide(color: c.hairline),
@@ -280,6 +281,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                 const SimDataBadge(compact: true),
                 const Spacer(),
                 IconButton(
+                  tooltip: '关闭',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => Navigator.of(ctx).pop(),
                   icon: Icon(Icons.close, size: 18, color: c.inkMuted),

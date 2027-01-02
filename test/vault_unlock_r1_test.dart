@@ -113,7 +113,8 @@ void main() {
           final bytes = hub.file.readAsBytesSync();
           await t.enterText(input, token());
           await submit();
-          expect(current(), isEmpty);
+          // UI-P2-12 / R1-UX-03: retain entered passphrase on unlock failure.
+          expect(current(), isNotEmpty);
           expect(hub.vault, isNull);
           expect(hub.file.readAsBytesSync(), orderedEquals(bytes));
           expect(find.textContaining('无法解锁'), findsOneWidget);

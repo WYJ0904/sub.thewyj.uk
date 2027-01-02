@@ -17,6 +17,8 @@ import 'connection_details.dart';
 part 'active_connections.dart';
 part 'closed_connections.dart';
 
+final RegExp _connIpv4Re = RegExp(r'^(?:\d{1,3}\.){3}\d{1,3}$');
+
 /// Sort options for active and closed connection lists.
 enum ConnectionSortMode {
   timeDesc('最新优先'),

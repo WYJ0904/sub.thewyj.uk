@@ -220,7 +220,9 @@ class _UpdatePanel extends StatelessWidget {
               : t('立即安装', 'Install now'),
           _Action.install,
         ),
-      ] else if (!checking) ...[
+      ] else if (checking) ...[
+        button(t('关闭', 'Close'), close),
+      ] else ...[
         button(t('关闭', 'Close'), close),
         if (s.canRetry && !portable) action(t('重试', 'Retry'), _Action.retry),
       ],
@@ -340,6 +342,19 @@ class _UpdatePanel extends StatelessWidget {
                 Text(formatRateBps(progress.bytesPerSecond), style: muted),
               ],
             ),
+          ] else if (status == AppUpdateStatus.checking ||
+              status == AppUpdateStatus.verifying ||
+              status == AppUpdateStatus.installing ||
+              installing) ...[
+            const SizedBox(height: 16),
+            if (MeridianMotionScope.of(context).isOff)
+              Text(t('处理中，请稍候…', 'Working, please wait…'), style: muted)
+            else
+              LinearProgressIndicator(
+                minHeight: 3,
+                color: colors.accent,
+                backgroundColor: colors.accentSoft,
+              ),
           ],
           if (actions.isNotEmpty) ...[
             const SizedBox(height: 20),

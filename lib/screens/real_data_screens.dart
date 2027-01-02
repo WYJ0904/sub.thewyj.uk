@@ -309,7 +309,7 @@ class RealPendingFeatureScreen extends StatelessWidget {
             child: Center(
               child: _EmptyRealNotice(
                 icon: Icons.construction_outlined,
-                title: '$title（后续 Task 接入）',
+                title: '$title（暂未接入）',
                 message: description,
               ),
             ),

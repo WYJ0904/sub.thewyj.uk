@@ -272,27 +272,29 @@ class _GeoResourcesState extends State<GeoResources> {
           Row(
             children: [
               Expanded(
-                child: InkWell(
-                  key: ValueKey('geo-details-$type'),
-                  hoverColor: Colors.transparent,
-                  onTap: () => setState(() {
-                    if (!expanded.add(type)) expanded.remove(type);
-                  }),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    child: Row(
-                      children: [
-                        AnimatedRotation(
-                          turns: open ? 0.25 : 0,
-                          curve: MeridianMotion.curve,
-                          duration: MeridianMotion.duration(context),
-                          child: Icon(
-                            Icons.chevron_right,
-                            size: 18,
-                            color: c.inkMuted,
+                child: Semantics(
+                  button: true,
+                  expanded: open,
+                  child: InkWell(
+                    key: ValueKey('geo-details-$type'),
+                    onTap: () => setState(() {
+                      if (!expanded.add(type)) expanded.remove(type);
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Row(
+                        children: [
+                          AnimatedRotation(
+                            turns: open ? 0.25 : 0,
+                            curve: MeridianMotion.curve,
+                            duration: MeridianMotion.duration(context),
+                            child: Icon(
+                              Icons.chevron_right,
+                              size: 18,
+                              color: c.inkMuted,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
+                          const SizedBox(width: 10),
                         Expanded(
                           child: HelpLabel(
                             title,
@@ -315,6 +317,7 @@ class _GeoResourcesState extends State<GeoResources> {
                       ],
                     ),
                   ),
+                ),
                 ),
               ),
               const SizedBox(width: 12),

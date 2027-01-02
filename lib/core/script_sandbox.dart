@@ -60,6 +60,25 @@ class ScriptSandbox {
 
   static const int maxSteps = 2000;
 
+  static const Set<String> _deniedConfigKeys = {
+    'external-controller',
+    'external-controller-tls',
+    'external-controller-unix',
+    'external-controller-pipe',
+    'external-ui',
+    'external-ui-url',
+    'secret',
+    'allow-lan',
+    'bind-address',
+    'tun',
+    'authentication',
+    'listeners',
+    'geox-url',
+  };
+
+  static bool _isDeniedConfigKey(String key) =>
+      _deniedConfigKeys.contains(key.trim().toLowerCase().replaceAll('_', '-'));
+
   static final List<(RegExp, String, bool)> _riskPatterns = [
     (RegExp(r'\bfetch\s*\('), '网络请求 (fetch)', true),
     (RegExp(r'\bXMLHttpRequest\b'), '网络请求 (XMLHttpRequest)', true),
@@ -251,8 +270,52 @@ class ScriptSandbox {
     if (match == null) return null;
     final start = match.end;
     var depth = 1;
+    String? quote;
+    var escaped = false;
+    var inLineComment = false;
+    var inBlockComment = false;
     for (var i = start; i < script.length; i++) {
       final ch = script[i];
+      if (inLineComment) {
+        if (ch == '\n') inLineComment = false;
+        continue;
+      }
+      if (inBlockComment) {
+        if (ch == '*' && i + 1 < script.length && script[i + 1] == '/') {
+          inBlockComment = false;
+          i++;
+        }
+        continue;
+      }
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quote != null) {
+        if (ch == '\\') {
+          escaped = true;
+        } else if (ch == quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (ch == '/' && i + 1 < script.length) {
+        final next = script[i + 1];
+        if (next == '/') {
+          inLineComment = true;
+          i++;
+          continue;
+        }
+        if (next == '*') {
+          inBlockComment = true;
+          i++;
+          continue;
+        }
+      }
+      if (ch == '"' || ch == "'" || ch == '`') {
+        quote = ch;
+        continue;
+      }
       if (ch == '{') depth++;
       if (ch == '}') {
         depth--;
@@ -299,6 +362,9 @@ class ScriptSandbox {
       if (spliceMatch != null && config != null) {
         final key =
             spliceMatch.group(1) ?? spliceMatch.group(2) ?? spliceMatch.group(3)!;
+        if (_isDeniedConfigKey(key)) {
+          throw StateError('安全门禁：禁止脚本修改关键配置项 ($key)');
+        }
         final op = spliceMatch.group(4)!;
         final argRaw = spliceMatch.group(5)!.trim();
         final list = config[key] is List
@@ -322,6 +388,9 @@ class ScriptSandbox {
       if (assignMatch != null && config != null) {
         final key =
             assignMatch.group(1) ?? assignMatch.group(2) ?? assignMatch.group(3)!;
+        if (_isDeniedConfigKey(key)) {
+          throw StateError('安全门禁：禁止脚本修改关键配置项 ($key)');
+        }
         final rhs = assignMatch.group(4)!.trim();
         // config.proxies = config.proxies.filter(...)
         final filterMatch = RegExp(
@@ -362,6 +431,9 @@ class ScriptSandbox {
       ).firstMatch(stmt);
       if (delMatch != null && config != null) {
         final key = delMatch.group(1) ?? delMatch.group(2) ?? delMatch.group(3)!;
+        if (_isDeniedConfigKey(key)) {
+          throw StateError('安全门禁：禁止脚本删除关键配置项 ($key)');
+        }
         config.remove(key);
         logs.add('delete config.$key');
         continue;
@@ -401,6 +473,8 @@ class ScriptSandbox {
           steps++;
           if (steps > maxSteps) throw StateError('超出安全执行步数上限 ($maxSteps)');
           for (final innerRaw in innerStmts) {
+            steps++;
+            if (steps > maxSteps) throw StateError('超出安全执行步数上限 ($maxSteps)');
             final inner = innerRaw.trim();
             if (inner.isEmpty) continue;
             final prefixMatch = RegExp(

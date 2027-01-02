@@ -53,18 +53,22 @@ class QrCodeView extends StatelessWidget {
       );
     }
 
-    return Container(
-      width: size,
-      height: size,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(MeridianRadii.md),
-        border: Border.all(color: c.hairline),
-      ),
-      child: CustomPaint(
-        painter: _QrPainter(qrImage),
-        size: Size.square(size - 24),
+    return Semantics(
+      label: '二维码',
+      image: true,
+      child: Container(
+        width: size,
+        height: size,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(MeridianRadii.md),
+          border: Border.all(color: c.hairline),
+        ),
+        child: CustomPaint(
+          painter: _QrPainter(qrImage),
+          size: Size.square(size - 24),
+        ),
       ),
     );
   }
@@ -111,77 +115,112 @@ Future<void> showQrShareDialog(
   bool sensitive = false,
 }) async {
   var revealed = !sensitive;
-  await showDialog<void>(
+  await showMeridianModal<void>(
     context: context,
+    maxWidth: 360,
     builder: (ctx) {
       return StatefulBuilder(
         builder: (ctx, setState) {
           final c = MeridianColors.of(ctx);
-          return AlertDialog(
-            backgroundColor: c.surface,
-            title: Text(
-              title,
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.ink),
-            ),
-            content: SizedBox(
-              width: 300,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (sensitive && !revealed)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: c.warnSoft,
-                        borderRadius: BorderRadius.circular(MeridianRadii.md),
-                        border: Border.all(color: c.warn.withValues(alpha: 0.4)),
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(Icons.visibility_off_outlined, color: c.warn, size: 28),
-                          const SizedBox(height: 8),
-                          Text(
-                            '此二维码包含订阅令牌或节点凭据。\n请确认屏幕未在共享或录屏中后点击显示。',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12, color: c.inkBody, height: 1.45),
-                          ),
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: c.ink,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 300),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (sensitive && !revealed)
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: c.warnSoft,
+                              borderRadius: BorderRadius.circular(MeridianRadii.md),
+                              border: Border.all(
+                                color: c.warn.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.visibility_off_outlined,
+                                  color: c.warn,
+                                  size: 28,
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  '此二维码包含订阅令牌或节点凭据。\n请确认屏幕未在共享或录屏中后点击显示。',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: c.inkBody,
+                                    height: 1.45,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                MeridianButton(
+                                  label: '确认显示二维码',
+                                  primary: true,
+                                  compact: true,
+                                  onPressed: () => setState(() => revealed = true),
+                                ),
+                              ],
+                            ),
+                          )
+                        else ...[
+                          QrCodeView(data: data, size: 210),
                           const SizedBox(height: 10),
-                          MeridianButton(
-                            label: '确认显示二维码',
-                            primary: true,
-                            compact: true,
-                            onPressed: () => setState(() => revealed = true),
+                          Text(
+                            '纯本地离线生成（零网络请求）',
+                            style: TextStyle(fontSize: 11, color: c.inkMuted),
                           ),
                         ],
-                      ),
-                    )
-                  else ...[
-                    QrCodeView(data: data, size: 210),
-                    const SizedBox(height: 10),
-                    Text(
-                      '纯本地离线生成（零网络请求）',
-                      style: TextStyle(fontSize: 11, color: c.inkMuted),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    MeridianButton(
+                      label: '复制内容',
+                      icon: Icons.copy,
+                      compact: true,
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: data));
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(content: Text('已复制到剪贴板')),
+                          );
+                          Navigator.of(ctx).pop();
+                        }
+                      },
+                    ),
+                    MeridianButton(
+                      label: '关闭',
+                      compact: true,
+                      onPressed: () => Navigator.of(ctx).pop(),
                     ),
                   ],
-                ],
-              ),
+                ),
+              ],
             ),
-            actions: [
-              MeridianButton(
-                label: '复制内容',
-                icon: Icons.copy,
-                compact: true,
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: data));
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                },
-              ),
-              MeridianButton(
-                label: '关闭',
-                compact: true,
-                onPressed: () => Navigator.of(ctx).pop(),
-              ),
-            ],
           );
         },
       );

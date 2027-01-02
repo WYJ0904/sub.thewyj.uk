@@ -19,6 +19,7 @@ import '../models/app_state.dart';
 import '../models/mock_data.dart';
 import '../task13/bridge.dart';
 import '../theme/meridian_theme.dart';
+import '../widgets/common_ui.dart' show DelayBadge;
 import '../widgets/home_controls.dart';
 import '../widgets/ui_slice.dart';
 import '../widgets/node_flag.dart';
@@ -326,29 +327,25 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                         if (state.profileManager != null) state.profileManager!,
                       ]),
                       select: () {
-                        final v = core.backendState, t = v.traffic;
+                        final t = core.telemetry;
+                        final rate = t.currentTraffic;
+                        final exit = core.stateMachine.verifiedExit;
                         return (
-                          t.uploadBytesPerSec,
-                          t.downloadBytesPerSec,
-                          t.totalUploadBytes,
-                          t.totalDownloadBytes,
-                          core.telemetry.activeConnectionCount,
-                          core.telemetry.chartVersion,
-                          v.activeSubscription?.remainingBytes,
-                          v.activeSubscription?.id,
-                          v.appliedProfileId,
-                          v.profileApplyState.hasPendingMismatch,
-                          state.profileManager
-                              ?.getProfileById(v.appliedProfileId ?? '')
-                              ?.userinfo
-                              .remainingBytes,
+                          rate.up,
+                          rate.down,
+                          t.sessionUpBytes,
+                          t.sessionDownBytes,
+                          t.activeConnectionCount,
+                          t.chartVersion,
+                          state.profileManager?.activeProfile?.userinfo.remainingBytes,
+                          state.profileManager?.activeProfile?.id,
                           hubs[state]?.prefs['unit'],
-                          v.coreRunning,
-                          v.selectedGroupName,
-                          v.exit.sourceHost,
-                          v.exit.isVerified,
-                          v.outboundMode,
-                          v.coreLifecycle,
+                          core.backend.isRunning,
+                          core.selectedGroupName,
+                          exit?.regionCode,
+                          exit?.displayIp,
+                          exit != null,
+                          core.mode,
                         );
                       },
                       builder: (context, _) => RepaintBoundary(
@@ -631,17 +628,17 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                         evaluateAutoFailover: true,
                       ),
                 icon: const Icon(Icons.speed, size: 17),
-                label: Text(
-                  delay?.isAvailable == true
-                      ? '${delay!.delayMs} ms'
-                      : delay?.state == ProxyDelayState.testing
-                      ? '测速中'
-                      : delay?.state == ProxyDelayState.timeout
-                      ? '超时'
-                      : delay?.state == ProxyDelayState.failed
-                      ? '失败'
-                      : '测速',
-                ),
+                label: delay?.isAvailable == true
+                    ? DelayBadge(latencyMs: delay!.delayMs ?? 0)
+                    : Text(
+                        delay?.state == ProxyDelayState.testing
+                            ? '测速中'
+                            : delay?.state == ProxyDelayState.timeout
+                            ? '超时'
+                            : delay?.state == ProxyDelayState.failed
+                            ? '失败'
+                            : '测速',
+                      ),
               ),
           ],
         ),

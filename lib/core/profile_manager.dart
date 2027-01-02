@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -644,8 +645,19 @@ class ProfileManager extends ChangeNotifier {
 
   // P32-1: Workshop secret protection & transactional persistence state.
   String _sealedRemoteApiToken = '';
+  bool _remoteApiTokenUndecrypted = false;
   final Map<String, String> _sealedInlineBySourceId = {};
+  final Set<String> _undecryptedInlineSourceIds = {};
+  bool _profilesLoadFailed = false;
+  bool _backupsLoadFailed = false;
+  bool _overridesLoadFailed = false;
   late WorkshopPersistenceState _workshopPersistenceState;
+
+  /// True when `profiles.json` and its `.previous` backup both failed to parse.
+  /// Blocks automatic overwrite until resolved (T4-P2-11 / T1-P2-19).
+  bool get profilesLoadFailed => _profilesLoadFailed;
+  bool get backupsLoadFailed => _backupsLoadFailed;
+  bool get overridesLoadFailed => _overridesLoadFailed;
 
   /// P32-1: Observable persistence & credential-protection status for workshop
   /// recipes and remote Sub-Store settings. Never contains plaintext secrets.
@@ -776,8 +788,13 @@ class ProfileManager extends ChangeNotifier {
   int _tmpSeq = 0;
   final Map<String, Future<void>> _writeQueues = {};
   final Set<Future<Object?>> _inFlightOps = {};
-  final Map<String, String> _yamlCache = {};
-  final Map<String, _CachedYamlMeta> _yamlCacheMeta = {};
+  static const int _maxYamlCacheEntries = 8;
+  static const int _maxYamlCacheBytes = 16 * 1024 * 1024;
+  final LinkedHashMap<String, String> _yamlCache =
+      LinkedHashMap<String, String>();
+  final LinkedHashMap<String, _CachedYamlMeta> _yamlCacheMeta =
+      LinkedHashMap<String, _CachedYamlMeta>();
+  int _yamlCacheTotalBytes = 0;
   final Map<String, int> _profileRevisions = {};
   int _overrideRevision = 0;
   BackupRestoreResult? _lastBackupRestoreResult;
@@ -878,15 +895,31 @@ class ProfileManager extends ChangeNotifier {
   File get _recipesFile => File('$storageDir${Platform.pathSeparator}substore_recipes.json');
   File get _settingsFile => File('$storageDir${Platform.pathSeparator}task09_settings.json');
 
+  static String? _androidNoBackupDirOverride;
+
+  /// Configures the Android `noBackupFilesDir` root explicitly from Kotlin
+  /// instead of inferring it from `Directory.systemTemp.parent` (T3-P1-13).
+  static void configureAndroidNoBackupDir(String? path) {
+    final trimmed = path?.trim() ?? '';
+    _androidNoBackupDirOverride = trimmed.isEmpty ? null : trimmed;
+  }
+
   static String defaultStorageDir() {
     if (Platform.isWindows) {
       final appData = Platform.environment['APPDATA'];
       if (appData != null && appData.isNotEmpty) {
         return '$appData\\Meridian\\profiles';
       }
-      return r'C:\dev\thewyj-task09-data';
+      if (kDebugMode) {
+        return r'C:\dev\thewyj-task09-data';
+      }
+      throw StateError('APPDATA 环境变量不可用，无法确定配置存储目录');
     }
     if (Platform.isAndroid) {
+      final override = _androidNoBackupDirOverride;
+      if (override != null && override.isNotEmpty) {
+        return '$override${Platform.pathSeparator}thewyj-task09-data';
+      }
       final sep = Platform.pathSeparator;
       return '${Directory.systemTemp.parent.path}${sep}no_backup${sep}thewyj-task09-data';
     }
@@ -932,12 +965,76 @@ class ProfileManager extends ChangeNotifier {
     return 0;
   }
 
+  Future<void> _atomicCopyFile(File src, File dst) async {
+    await dst.parent.create(recursive: true);
+    final seq = ++_tmpSeq;
+    final tmp = File(
+      '${dst.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_$seq.tmp',
+    );
+    try {
+      final bytes = await src.readAsBytes();
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(dst.path);
+    } catch (_) {
+      if (await tmp.exists()) {
+        try {
+          await tmp.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  Future<Object?> _readJsonWithPreviousFallback(
+    File target, {
+    required bool Function(Object? decoded) isValid,
+    required void Function() onBothCorrupt,
+  }) async {
+    final prev = File('${target.path}.previous');
+    var primaryExisted = false;
+    var prevExisted = false;
+    for (final candidate in [target, prev]) {
+      if (!candidate.existsSync()) continue;
+      if (identical(candidate, target)) {
+        primaryExisted = true;
+      } else {
+        prevExisted = true;
+      }
+      try {
+        final rawText = await candidate.readAsString();
+        final decoded = jsonDecode(rawText);
+        if (!isValid(decoded)) {
+          throw const FormatException('JSON schema mismatch');
+        }
+        if (identical(candidate, prev)) {
+          // Restore healthy .previous over corrupt primary.
+          await _atomicWriteText(target, rawText, updatePrevious: false);
+        }
+        return decoded;
+      } catch (_) {
+        continue;
+      }
+    }
+    if (primaryExisted || prevExisted) {
+      // Quarantine corrupt files so subsequent saves never silently hide data loss.
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      if (primaryExisted) {
+        try {
+          await target.rename('${target.path}.corrupt.$ts');
+        } catch (_) {}
+      }
+      onBothCorrupt();
+    }
+    return null;
+  }
+
   /// Non-destructively migrates legacy Android `cache/thewyj-task09-data` into
   /// persistent `no_backup/thewyj-task09-data`.
   ///
   /// - Never deletes legacy files or user data.
   /// - Never overwrites a non-empty target `profiles.json` with an empty one.
-  /// - Copies missing profile YAMLs, backups, overrides, recipes, and settings.
+  /// - Copies missing profile YAMLs, backups, overrides, recipes, and settings
+  ///   atomically (`.tmp` + `flush` + `rename`, T4-P2-12).
   Future<void> _migrateLegacyStorageIfNeeded() async {
     final legacyPath = _effectiveLegacyStorageDir;
     if (legacyPath == null || legacyPath.isEmpty) return;
@@ -960,7 +1057,7 @@ class ProfileManager extends ChangeNotifier {
           final dstFile = File('${dstSub.path}${Platform.pathSeparator}$name');
           if (!dstFile.existsSync()) {
             try {
-              await entity.copy(dstFile.path);
+              await _atomicCopyFile(entity, dstFile);
             } catch (_) {}
           }
         }
@@ -976,7 +1073,7 @@ class ProfileManager extends ChangeNotifier {
             final backupEmpty = File('${_profilesIndexFile.path}.pre_migrate.bak');
             if (!backupEmpty.existsSync()) {
               try {
-                await _profilesIndexFile.copy(backupEmpty.path);
+                await _atomicCopyFile(_profilesIndexFile, backupEmpty);
               } catch (_) {}
             }
           }
@@ -995,7 +1092,7 @@ class ProfileManager extends ChangeNotifier {
         final dstFile = File('$storageDir${Platform.pathSeparator}$fileName');
         if (srcFile.existsSync() && !dstFile.existsSync()) {
           try {
-            await srcFile.copy(dstFile.path);
+            await _atomicCopyFile(srcFile, dstFile);
           } catch (_) {}
         }
       }
@@ -1009,7 +1106,7 @@ class ProfileManager extends ChangeNotifier {
   /// runtime YAML contains real user proxies/providers (never the built-in
   /// empty default config, and never fabricating a remote subscription URL).
   Future<void> _reconcileRuntimeConfigIfEmpty() async {
-    if (_profiles.isNotEmpty) return;
+    if (_profiles.isNotEmpty || _profilesLoadFailed) return;
     final runtimePath = _effectiveRuntimeConfigPath;
     if (runtimePath == null || runtimePath.isEmpty) return;
     final runtimeFile = File(runtimePath);
@@ -1089,9 +1186,14 @@ class ProfileManager extends ChangeNotifier {
   }
 
   Future<void> _loadAll() async {
-    if (_profilesIndexFile.existsSync()) {
+    final profilesDecoded = await _readJsonWithPreviousFallback(
+      _profilesIndexFile,
+      isValid: (d) => d is Map<String, dynamic>,
+      onBothCorrupt: () => _profilesLoadFailed = true,
+    );
+    if (profilesDecoded is Map<String, dynamic>) {
       try {
-        final raw = jsonDecode(await _profilesIndexFile.readAsString()) as Map<String, dynamic>;
+        final raw = profilesDecoded;
         _activeProfileId = (raw['activeProfileId'] as String?) ?? '';
         final list = raw['profiles'];
         _profiles.clear();
@@ -1117,6 +1219,11 @@ class ProfileManager extends ChangeNotifier {
                 needsMigration = true;
               }
               var p = SubscriptionProfile.fromJson(map);
+              // Strictly reject path traversal segments inside cachedYamlPath.
+              if (p.cachedYamlPath.isNotEmpty &&
+                  RegExp(r'(^|[/\\])\.\.([/\\]|$)').hasMatch(p.cachedYamlPath)) {
+                continue;
+              }
               // Remap migrated legacy cachedYamlPath into `_profilesDir` if the
               // matching file exists there (or copy it from the legacy directory)
               // — NEVER silently drop a user's subscription record from memory!
@@ -1141,7 +1248,7 @@ class ProfileManager extends ChangeNotifier {
                       File(legacyCandidate).existsSync() &&
                       _isSafeChildPath(_profilesDir, candidate)) {
                     try {
-                      await File(legacyCandidate).copy(candidate);
+                      await _atomicCopyFile(File(legacyCandidate), File(candidate));
                       p = p.copyWith(cachedYamlPath: candidate);
                       needsMigration = true;
                     } catch (_) {
@@ -1195,35 +1302,49 @@ class ProfileManager extends ChangeNotifier {
         if (needsMigration) {
           await _saveProfiles();
         }
-      } catch (_) {}
+      } catch (_) {
+        _profilesLoadFailed = true;
+      }
     }
 
-    if (_backupsIndexFile.existsSync()) {
+    final backupsDecoded = await _readJsonWithPreviousFallback(
+      _backupsIndexFile,
+      isValid: (d) => d is List,
+      onBothCorrupt: () => _backupsLoadFailed = true,
+    );
+    if (backupsDecoded is List) {
       try {
-        final list = jsonDecode(await _backupsIndexFile.readAsString());
         _backups.clear();
-        if (list is List) {
-          for (final item in list) {
-            if (item is Map) {
-              _backups.add(ConfigBackupEntry.fromJson(Map<String, dynamic>.from(item)));
-            }
+        for (final item in backupsDecoded) {
+          if (item is Map) {
+            _backups.add(
+              ConfigBackupEntry.fromJson(Map<String, dynamic>.from(item)),
+            );
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        _backupsLoadFailed = true;
+      }
     }
 
-    if (_overridesFile.existsSync()) {
+    final overridesDecoded = await _readJsonWithPreviousFallback(
+      _overridesFile,
+      isValid: (d) => d is List,
+      onBothCorrupt: () => _overridesLoadFailed = true,
+    );
+    if (overridesDecoded is List) {
       try {
-        final list = jsonDecode(await _overridesFile.readAsString());
         _overrides.clear();
-        if (list is List) {
-          for (final item in list) {
-            if (item is Map) {
-              _overrides.add(ConfigOverrideEntry.fromJson(Map<String, dynamic>.from(item)));
-            }
+        for (final item in overridesDecoded) {
+          if (item is Map) {
+            _overrides.add(
+              ConfigOverrideEntry.fromJson(Map<String, dynamic>.from(item)),
+            );
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        _overridesLoadFailed = true;
+      }
     }
 
     if (_recipesFile.existsSync()) {
@@ -1231,6 +1352,7 @@ class ProfileManager extends ChangeNotifier {
         final list = jsonDecode(await _recipesFile.readAsString());
         _recipes.clear();
         _sealedInlineBySourceId.clear();
+        _undecryptedInlineSourceIds.clear();
         var recipesNeedMigration = false;
         var recipeDecryptFailed = false;
         var inlineCount = 0;
@@ -1258,6 +1380,7 @@ class ProfileManager extends ChangeNotifier {
                     } else {
                       sm['inlineText'] = '';
                       _sealedInlineBySourceId[srcId] = enc;
+                      _undecryptedInlineSourceIds.add(srcId);
                       recipeDecryptFailed = true;
                     }
                   } else {
@@ -1360,6 +1483,7 @@ class ProfileManager extends ChangeNotifier {
           var remoteNeedsMigration = false;
           var remoteDecryptFailed = false;
           _sealedRemoteApiToken = '';
+          _remoteApiTokenUndecrypted = false;
           if (enc.isNotEmpty) {
             final plain = await _credentialStore.unprotect(enc);
             _sealedRemoteApiToken = enc;
@@ -1370,6 +1494,7 @@ class ProfileManager extends ChangeNotifier {
               }
             } else {
               rm['apiToken'] = '';
+              _remoteApiTokenUndecrypted = true;
               remoteDecryptFailed = true;
             }
           } else {
@@ -1460,9 +1585,16 @@ class ProfileManager extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveProfiles() async {
+  Future<void> _saveProfilesList(
+    List<SubscriptionProfile> profilesToSave, {
+    String? activeProfileIdOverride,
+  }) async {
+    if (_profilesLoadFailed) {
+      throw StateError('订阅索引文件加载失败，已阻止覆盖以保护原有数据');
+    }
+    final nextSealedUrls = Map<String, String>.from(_sealedUrlByProfileId);
     final serializedProfiles = <Map<String, dynamic>>[];
-    for (final p in _profiles) {
+    for (final p in profilesToSave) {
       final json = p.toJson();
       final rawUrl = (json['url'] as String?) ?? '';
       if (rawUrl.isNotEmpty && _credentialStore.isHardwareOrOsProtected) {
@@ -1471,31 +1603,39 @@ class ProfileManager extends ChangeNotifier {
           // Fail closed: never silently downgrade a protected subscription URL to plaintext.
           throw StateError('系统密钥库加密订阅地址失败，已拒绝明文落盘');
         }
-        _sealedUrlByProfileId[p.id] = sealed;
+        nextSealedUrls[p.id] = sealed;
         json['url'] = '';
         json['urlEnc'] = sealed;
       } else if (rawUrl.isEmpty) {
-        final retained = _sealedUrlByProfileId[p.id];
+        final retained = nextSealedUrls[p.id];
         if (retained != null && retained.isNotEmpty) {
           // Preserve encrypted URL when a transient OS decrypt failure occurred at load.
           json['url'] = '';
           json['urlEnc'] = retained;
         }
       } else {
-        _sealedUrlByProfileId.remove(p.id);
+        nextSealedUrls.remove(p.id);
       }
       serializedProfiles.add(json);
     }
     await _atomicWriteText(
       _profilesIndexFile,
       const JsonEncoder.withIndent('  ').convert({
-        'activeProfileId': _activeProfileId,
+        'activeProfileId': activeProfileIdOverride ?? _activeProfileId,
         'profiles': serializedProfiles,
       }),
     );
+    _sealedUrlByProfileId
+      ..clear()
+      ..addAll(nextSealedUrls);
   }
 
+  Future<void> _saveProfiles() => _saveProfilesList(_profiles);
+
   Future<void> _saveBackups() async {
+    if (_backupsLoadFailed) {
+      throw StateError('备份索引文件加载失败，已阻止覆盖以保护原有数据');
+    }
     await _atomicWriteText(
       _backupsIndexFile,
       const JsonEncoder.withIndent('  ').convert([
@@ -1505,6 +1645,9 @@ class ProfileManager extends ChangeNotifier {
   }
 
   Future<void> _saveOverrides() async {
+    if (_overridesLoadFailed) {
+      throw StateError('覆写索引文件加载失败，已阻止覆盖以保护原有数据');
+    }
     await _atomicWriteText(
       _overridesFile,
       const JsonEncoder.withIndent('  ').convert([
@@ -1552,6 +1695,11 @@ class ProfileManager extends ChangeNotifier {
         if (s.inlineText.isNotEmpty) {
           enc = await _protectRequiredSecret(s.inlineText, '内联订阅凭据');
           sealedMap[s.id] = enc;
+        } else if (_undecryptedInlineSourceIds.contains(s.id) &&
+            (_sealedInlineBySourceId[s.id]?.isNotEmpty ?? false)) {
+          // Preserve encrypted inline secret after a transient decrypt failure (T4-P1-05).
+          enc = _sealedInlineBySourceId[s.id]!;
+          sealedMap[s.id] = enc;
         }
         serializedSources.add(s.toPersistedJson(inlineTextEnc: enc));
       }
@@ -1594,7 +1742,11 @@ class ProfileManager extends ChangeNotifier {
     return (jsonText: jsonText, sealedApiToken: sealedToken);
   }
 
-  Future<void> _atomicWriteText(File target, String content) {
+  Future<void> _atomicWriteText(
+    File target,
+    String content, {
+    bool updatePrevious = true,
+  }) {
     final overrideWriter = debugWriteFile;
     if (overrideWriter != null) {
       return _trackOp(overrideWriter(target, content));
@@ -1604,6 +1756,36 @@ class ProfileManager extends ChangeNotifier {
     final completer = Completer<void>();
     final next = prev.catchError((_) {}).then((_) async {
       await target.parent.create(recursive: true);
+      if (updatePrevious && target.existsSync()) {
+        try {
+          final existingText = await target.readAsString();
+          var existingGood = existingText.isNotEmpty;
+          if (existingGood && target.path.toLowerCase().endsWith('.json')) {
+            try {
+              jsonDecode(existingText);
+            } catch (_) {
+              existingGood = false;
+            }
+          }
+          if (existingGood) {
+            final prevFile = File('${target.path}.previous');
+            final seqPrev = ++_tmpSeq;
+            final tmpPrev = File(
+              '${prevFile.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_$seqPrev.tmp',
+            );
+            try {
+              await tmpPrev.writeAsString(existingText, flush: true);
+              await tmpPrev.rename(prevFile.path);
+            } catch (_) {
+              if (await tmpPrev.exists()) {
+                try {
+                  await tmpPrev.delete();
+                } catch (_) {}
+              }
+            }
+          }
+        } catch (_) {}
+      }
       final seq = ++_tmpSeq;
       final tmp = File(
         '${target.path}.${pid}_${DateTime.now().microsecondsSinceEpoch}_$seq.tmp',
@@ -1638,7 +1820,11 @@ class ProfileManager extends ChangeNotifier {
 
   void _updateYamlCache(String path, String content, {FileStat? stat}) {
     final key = path.toLowerCase();
-    _yamlCache[key] = content;
+    final oldMeta = _yamlCacheMeta.remove(key);
+    if (oldMeta != null) {
+      _yamlCacheTotalBytes -= oldMeta.byteLength;
+    }
+    _yamlCache.remove(key);
     FileStat? resolvedStat = stat;
     if (resolvedStat == null) {
       try {
@@ -1646,18 +1832,33 @@ class ProfileManager extends ChangeNotifier {
         if (f.existsSync()) resolvedStat = f.statSync();
       } catch (_) {}
     }
+    final byteLen = resolvedStat?.size ?? utf8.encode(content).length;
+    if (byteLen > _maxYamlCacheBytes) {
+      // Do not evict everything to store a single huge document.
+      return;
+    }
+    _yamlCache[key] = content;
     _yamlCacheMeta[key] = _CachedYamlMeta(
       content: content,
       sha256: sha256Hex(content),
-      byteLength: resolvedStat?.size ?? utf8.encode(content).length,
+      byteLength: byteLen,
       modifiedAtUtc: resolvedStat?.modified.toUtc(),
     );
+    _yamlCacheTotalBytes += byteLen;
+    while (_yamlCache.length > _maxYamlCacheEntries ||
+        _yamlCacheTotalBytes > _maxYamlCacheBytes) {
+      final oldestKey = _yamlCache.keys.first;
+      _yamlCache.remove(oldestKey);
+      final removed = _yamlCacheMeta.remove(oldestKey);
+      if (removed != null) _yamlCacheTotalBytes -= removed.byteLength;
+    }
   }
 
   void _evictYamlCache(String path) {
     final key = path.toLowerCase();
     _yamlCache.remove(key);
-    _yamlCacheMeta.remove(key);
+    final removed = _yamlCacheMeta.remove(key);
+    if (removed != null) _yamlCacheTotalBytes -= removed.byteLength;
   }
 
   SubscriptionProfile? getProfileById(String id) {
@@ -1734,12 +1935,30 @@ class ProfileManager extends ChangeNotifier {
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
       throw const FormatException('请输入有效的 HTTP/HTTPS 订阅链接');
     }
+    LogRedactor.registerSensitiveValue(trimmedUrl);
 
-    final fetched = await _fetchSubscriptionHttp(
-      uri: uri,
-      userAgent: userAgent,
-      timeoutSeconds: timeoutSeconds,
-    );
+    final _FetchedSubscription fetched;
+    try {
+      fetched = await _fetchSubscriptionHttp(
+        uri: uri,
+        userAgent: userAgent,
+        timeoutSeconds: timeoutSeconds,
+      );
+    } catch (e) {
+      if (e is FormatException) {
+        throw FormatException(
+          LogRedactor.sanitizeError(e.message, extraSecrets: [trimmedUrl]),
+        );
+      }
+      if (e is HttpException) {
+        throw HttpException(
+          LogRedactor.sanitizeError(e.message, extraSecrets: [trimmedUrl]),
+        );
+      }
+      throw HttpException(
+        LogRedactor.sanitizeError(e, extraSecrets: [trimmedUrl]),
+      );
+    }
 
     final normalizedYaml = _normalizeDownloadedBodyToYaml(
       fetched.body,
@@ -1790,10 +2009,23 @@ class ProfileManager extends ChangeNotifier {
       unknownTopLevelKeys: validation.unknownTopLevelKeys,
     );
 
-    _profiles.add(profile);
+    final nextActiveId =
+        _activeProfileId.isEmpty ? profile.id : _activeProfileId;
+    final candidate = List<SubscriptionProfile>.from(_profiles)..add(profile);
+    try {
+      await _saveProfilesList(candidate, activeProfileIdOverride: nextActiveId);
+    } catch (_) {
+      try {
+        if (yamlFile.existsSync()) await yamlFile.delete();
+      } catch (_) {}
+      _evictYamlCache(yamlFile.path);
+      rethrow;
+    }
+    _profiles
+      ..clear()
+      ..addAll(candidate);
+    _activeProfileId = nextActiveId;
     await _indexProfileYamlAsync(profile, normalizedYaml);
-    if (_activeProfileId.isEmpty) _activeProfileId = profile.id;
-    await _saveProfiles();
     if (_activeProfileId == profile.id) {
       await _syncActiveProfileToSession(applyIfRunning: false);
     }
@@ -1906,66 +2138,91 @@ class ProfileManager extends ChangeNotifier {
 
     if (profile.sourceType == SubscriptionSourceType.localFile &&
         profile.localSourcePath.isNotEmpty) {
-      final f = File(profile.localSourcePath);
-      if (!f.existsSync()) {
-        _profiles[idx] = profile.copyWith(
-          lastAttemptAt: DateTime.now(),
-          lastUpdateSucceeded: false,
-          lastError: '原本地文件不存在，已保留缓存配置',
-        );
-        await _saveProfiles();
-        _safeNotify();
-        return (success: false, message: '原本地文件不存在，已保留原有可用配置');
-      }
-      final raw = await f.readAsString();
-      final val = await validateMihomoYamlAsync(raw, includeParsedMap: false);
-      if (!val.isValid) {
-        final err = val.diagnostics.firstOrNull?.message ?? '无效 YAML';
-        _profiles[idx] = profile.copyWith(
-          lastAttemptAt: DateTime.now(),
-          lastUpdateSucceeded: false,
-          lastError: '本地文件校验失败（$err），已保留原有可用配置',
-        );
-        await _saveProfiles();
-        _safeNotify();
-        return (success: false, message: '本地文件无效，已保留原有可用配置');
-      }
-      final previousYaml = await readProfileYaml(id, bypassCache: true);
-      final unchanged = previousYaml.isNotEmpty &&
-          sha256Hex(previousYaml.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim()) ==
-              sha256Hex(raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim());
-      if (!unchanged) {
-        await createBackup(profileId: id, reason: 'pre-update');
-        await _atomicWriteText(File(profile.cachedYamlPath), raw);
-        _updateYamlCache(profile.cachedYamlPath, raw);
-      }
-      _profiles[idx] = profile.copyWith(
-        updatedAt: DateTime.now(),
-        lastAttemptAt: DateTime.now(),
-        lastUpdateSucceeded: true,
-        lastError: '',
-        proxyCount: val.proxyCount,
-        groupCount: val.groupCount,
-        ruleCount: val.ruleCount,
-        unknownTopLevelKeys: val.unknownTopLevelKeys,
-      );
-      if (!unchanged) {
-        await _indexProfileYamlAsync(_profiles[idx], raw);
-      }
-      await _saveProfiles();
-      if (_activeProfileId == id) {
-        final cs = coreSession;
-        if (unchanged &&
-            cs != null &&
-            cs.backend.isRunning &&
-            cs.appliedProfileId == id) {
-          _safeNotify();
-          return (success: true, message: '本地配置内容无变化，已保持当前连接与接管状态');
-        }
-        await _syncActiveProfileToSession(applyIfRunning: true);
-      }
+      _updatingIds.add(id);
       _safeNotify();
-      return (success: true, message: '已重新载入本地文件');
+      try {
+        final f = File(profile.localSourcePath);
+        if (!f.existsSync()) {
+          final currentIdx = _profiles.indexWhere((p) => p.id == id);
+          if (currentIdx >= 0) {
+            _profiles[currentIdx] = _profiles[currentIdx].copyWith(
+              lastAttemptAt: DateTime.now(),
+              lastUpdateSucceeded: false,
+              lastError: '原本地文件不存在，已保留缓存配置',
+            );
+            await _saveProfiles();
+          }
+          return (success: false, message: '原本地文件不存在，已保留原有可用配置');
+        }
+        final raw = await f.readAsString();
+        final val = await validateMihomoYamlAsync(raw, includeParsedMap: false);
+        if (!val.isValid) {
+          final err = val.diagnostics.firstOrNull?.message ?? '无效 YAML';
+          final currentIdx = _profiles.indexWhere((p) => p.id == id);
+          if (currentIdx >= 0) {
+            _profiles[currentIdx] = _profiles[currentIdx].copyWith(
+              lastAttemptAt: DateTime.now(),
+              lastUpdateSucceeded: false,
+              lastError: '本地文件校验失败（$err），已保留原有可用配置',
+            );
+            await _saveProfiles();
+          }
+          return (success: false, message: '本地文件无效，已保留原有可用配置');
+        }
+        final previousYaml = await readProfileYaml(id, bypassCache: true);
+        final unchanged = previousYaml.isNotEmpty &&
+            sha256Hex(previousYaml.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim()) ==
+                sha256Hex(raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim());
+        if (!unchanged) {
+          await createBackup(profileId: id, reason: 'pre-update');
+          await _atomicWriteText(File(profile.cachedYamlPath), raw);
+          _updateYamlCache(profile.cachedYamlPath, raw);
+        }
+        final currentIdx = _profiles.indexWhere((p) => p.id == id);
+        if (currentIdx < 0) {
+          return (success: false, message: '订阅在更新过程中已被删除');
+        }
+        _profiles[currentIdx] = _profiles[currentIdx].copyWith(
+          updatedAt: DateTime.now(),
+          lastAttemptAt: DateTime.now(),
+          lastUpdateSucceeded: true,
+          lastError: '',
+          proxyCount: val.proxyCount,
+          groupCount: val.groupCount,
+          ruleCount: val.ruleCount,
+          unknownTopLevelKeys: val.unknownTopLevelKeys,
+        );
+        if (!unchanged) {
+          await _indexProfileYamlAsync(_profiles[currentIdx], raw);
+        }
+        await _saveProfiles();
+        if (_activeProfileId == id) {
+          final cs = coreSession;
+          if (unchanged &&
+              cs != null &&
+              cs.backend.isRunning &&
+              cs.appliedProfileId == id) {
+            return (success: true, message: '本地配置内容无变化，已保持当前连接与接管状态');
+          }
+          await _syncActiveProfileToSession(applyIfRunning: true);
+        }
+        return (success: true, message: '已重新载入本地文件');
+      } catch (e) {
+        final reason = LogRedactor.sanitizeError(e);
+        final currentIdx = _profiles.indexWhere((p) => p.id == id);
+        if (currentIdx >= 0) {
+          _profiles[currentIdx] = _profiles[currentIdx].copyWith(
+            lastAttemptAt: DateTime.now(),
+            lastUpdateSucceeded: false,
+            lastError: '本地文件读取失败（$reason），已保留原有可用配置',
+          );
+          await _saveProfiles();
+        }
+        return (success: false, message: '更新失败：$reason（已保留原有可用配置）');
+      } finally {
+        _updatingIds.remove(id);
+        _safeNotify();
+      }
     }
 
     if (!profile.isRemote || profile.url.trim().isEmpty) {
@@ -1995,6 +2252,11 @@ class ProfileManager extends ChangeNotifier {
         throw FormatException('YAML 校验失败：$firstErr');
       }
 
+      // Re-check profile existence after async HTTP/validation (T1-P2-02).
+      if (_profiles.indexWhere((p) => p.id == id) < 0) {
+        return (success: false, message: '订阅在更新过程中已被删除');
+      }
+
       // Compare normalized content before touching backups, disk, or live core.
       final previousYaml = await readProfileYaml(id, bypassCache: true);
       final unchanged = previousYaml.isNotEmpty &&
@@ -2003,15 +2265,22 @@ class ProfileManager extends ChangeNotifier {
       if (!unchanged) {
         // Backup current working config BEFORE replacing
         await createBackup(profileId: id, reason: 'pre-update');
-        await _atomicWriteText(File(profile.cachedYamlPath), candidateYaml);
-        _updateYamlCache(profile.cachedYamlPath, candidateYaml);
+        final checkIdx = _profiles.indexWhere((p) => p.id == id);
+        if (checkIdx < 0) {
+          return (success: false, message: '订阅在更新过程中已被删除');
+        }
+        await _atomicWriteText(File(_profiles[checkIdx].cachedYamlPath), candidateYaml);
+        _updateYamlCache(_profiles[checkIdx].cachedYamlPath, candidateYaml);
       }
 
+      final currentIdx = _profiles.indexWhere((p) => p.id == id);
+      if (currentIdx < 0) {
+        return (success: false, message: '订阅在更新过程中已被删除');
+      }
       final now = DateTime.now();
-      // Preserve previous userinfo ONLY if server omitted the header?
-      // No — strictly report what the server actually sent on this successful
-      // fetch so missing metadata displays "未知" honestly!
-      _profiles[idx] = profile.copyWith(
+      // Strictly report what the server actually sent on this successful fetch
+      // so missing metadata displays "未知" honestly!
+      _profiles[currentIdx] = _profiles[currentIdx].copyWith(
         updatedAt: now,
         lastAttemptAt: now,
         lastUpdateSucceeded: true,
@@ -2027,10 +2296,11 @@ class ProfileManager extends ChangeNotifier {
         unknownTopLevelKeys: val.unknownTopLevelKeys,
       );
       if (!unchanged) {
-        await _indexProfileYamlAsync(_profiles[idx], candidateYaml);
+        await _indexProfileYamlAsync(_profiles[currentIdx], candidateYaml);
       }
       await _saveProfiles();
-      if (_activeProfileId == id) {
+      final finalIdx = _profiles.indexWhere((p) => p.id == id);
+      if (_activeProfileId == id && finalIdx >= 0) {
         final cs = coreSession;
         if (unchanged &&
             cs != null &&
@@ -2038,10 +2308,10 @@ class ProfileManager extends ChangeNotifier {
             cs.appliedProfileId == id) {
           // Only refresh metadata (userinfo) without bumping configRevision or reloading core.
           cs.setActiveProfileContext(
-            profileId: _profiles[idx].id,
-            profileName: _profiles[idx].name,
+            profileId: _profiles[finalIdx].id,
+            profileName: _profiles[finalIdx].name,
             configYamlPath: cs.defaultConfigYamlPath,
-            userinfo: _profiles[idx].userinfo,
+            userinfo: _profiles[finalIdx].userinfo,
             updateLiveNodeMap: false,
           );
           return (
@@ -2066,12 +2336,15 @@ class ProfileManager extends ChangeNotifier {
         rawReason,
         extraSecrets: [profile.url],
       );
-      _profiles[idx] = profile.copyWith(
-        lastAttemptAt: DateTime.now(),
-        lastUpdateSucceeded: false,
-        lastError: '$reason；已保留原有可用配置',
-      );
-      await _saveProfiles();
+      final currentIdx = _profiles.indexWhere((p) => p.id == id);
+      if (currentIdx >= 0) {
+        _profiles[currentIdx] = _profiles[currentIdx].copyWith(
+          lastAttemptAt: DateTime.now(),
+          lastUpdateSucceeded: false,
+          lastError: '$reason；已保留原有可用配置',
+        );
+        await _saveProfiles();
+      }
       return (success: false, message: '更新失败：$reason（已保留原有可用配置）');
     } finally {
       _updatingIds.remove(id);
@@ -2121,8 +2394,10 @@ class ProfileManager extends ChangeNotifier {
   }) async {
     final idx = _profiles.indexWhere((p) => p.id == id);
     if (idx < 0) return;
+    final prevProfile = _profiles[idx];
+    final prevUrl = prevProfile.url;
     final prevSourceKey = _profileNodeIndex[id]?.sourceKey;
-    _profiles[idx] = _profiles[idx].copyWith(
+    final updated = prevProfile.copyWith(
       name: name,
       url: url,
       userAgent: userAgent,
@@ -2131,7 +2406,34 @@ class ProfileManager extends ChangeNotifier {
       updateIntervalMinutes: updateIntervalMinutes,
       autoUpdateOnStart: autoUpdateOnStart,
     );
-    final updated = _profiles[idx];
+    if (url != null) {
+      if (url.trim().isNotEmpty) {
+        LogRedactor.registerSensitiveValue(url.trim());
+      }
+    }
+    final candidate = List<SubscriptionProfile>.from(_profiles);
+    candidate[idx] = updated;
+    final hadSealedUrl = _sealedUrlByProfileId.containsKey(id);
+    final savedSealed = hadSealedUrl ? _sealedUrlByProfileId[id] : null;
+    if (url != null && url.trim().isEmpty) {
+      // Allow explicit URL clearing instead of resurrecting stale urlEnc (T1-P3-02).
+      _sealedUrlByProfileId.remove(id);
+    }
+    try {
+      await _saveProfilesList(candidate);
+    } catch (_) {
+      if (savedSealed != null) {
+        _sealedUrlByProfileId[id] = savedSealed;
+      }
+      rethrow;
+    }
+    if (url != null && prevUrl.trim().isNotEmpty && prevUrl.trim() != url.trim()) {
+      LogRedactor.unregisterSensitiveValue(prevUrl.trim());
+    }
+    final liveIdx = _profiles.indexWhere((p) => p.id == id);
+    if (liveIdx >= 0) {
+      _profiles[liveIdx] = updated;
+    }
     final nextSourceKey = NodeExitIdentity.computeSourceKey(updated);
     if (prevSourceKey != nextSourceKey) {
       final cachedYaml = await readProfileYaml(id);
@@ -2146,7 +2448,6 @@ class ProfileManager extends ChangeNotifier {
         );
       }
     }
-    await _saveProfiles();
     _safeNotify();
   }
 
@@ -2177,9 +2478,20 @@ class ProfileManager extends ChangeNotifier {
       ruleCount: src.ruleCount,
       unknownTopLevelKeys: src.unknownTopLevelKeys,
     );
-    _profiles.add(copy);
+    final candidate = List<SubscriptionProfile>.from(_profiles)..add(copy);
+    try {
+      await _saveProfilesList(candidate);
+    } catch (_) {
+      try {
+        if (newFile.existsSync()) await newFile.delete();
+      } catch (_) {}
+      _evictYamlCache(newFile.path);
+      rethrow;
+    }
+    _profiles
+      ..clear()
+      ..addAll(candidate);
     _indexProfileYaml(copy, raw);
-    await _saveProfiles();
     _safeNotify();
     return copy;
   }
@@ -2189,6 +2501,11 @@ class ProfileManager extends ChangeNotifier {
     if (idx < 0) return;
     final removed = _profiles.removeAt(idx);
     _profileNodeIndex.remove(id);
+    _sealedUrlByProfileId.remove(id);
+    _profileRevisions.remove(id);
+    if (removed.url.trim().isNotEmpty) {
+      LogRedactor.unregisterSensitiveValue(removed.url.trim());
+    }
     _evictYamlCache(removed.cachedYamlPath);
     try {
       final f = _requireSafeProfileFile(removed.cachedYamlPath);
@@ -2709,6 +3026,63 @@ class ProfileManager extends ChangeNotifier {
       return res;
     }
 
+    final shouldApplyToCore =
+        applyToCore &&
+        profileId == _activeProfileId &&
+        coreSession != null &&
+        coreSession!.backend.isRunning;
+
+    // Validate candidate YAML against running core BEFORE overwriting disk (T1-P1-13 / T4-P1-04).
+    if (shouldApplyToCore) {
+      try {
+        final coreErr =
+            await coreSession!.backend.validateYamlContent(newYaml);
+        if (coreErr != null && coreErr.trim().isNotEmpty) {
+          final safeErr = LogRedactor.sanitizeError(coreErr);
+          coreSession!.recordConfigRollbackOutcome(
+            status: ConfigRollbackStatus.notNeeded,
+            detail: '内核预校验失败，未写入或应用',
+          );
+          final res = ConfigApplyDetailedResult(
+            success: false,
+            profileId: profileId,
+            isFirstApply: isFirstSave,
+            backupStatus: BackupStageStatus.skipped,
+            validationStatus: ValidationStageStatus.failed,
+            validationError: safeErr,
+            applyStatus: ApplyStageStatus.blockedByValidation,
+            rollbackStatus: ConfigRollbackStatus.notNeeded,
+            errorCode: 'core_validation_failed',
+            message: '内核预校验失败：$safeErr',
+            completedAt: DateTime.now().toUtc(),
+          );
+          _lastConfigApplyDetail = res;
+          return res;
+        }
+      } catch (e) {
+        final safeErr = LogRedactor.sanitizeError(e);
+        coreSession!.recordConfigRollbackOutcome(
+          status: ConfigRollbackStatus.notNeeded,
+          detail: '内核预校验异常，未写入或应用',
+        );
+        final res = ConfigApplyDetailedResult(
+          success: false,
+          profileId: profileId,
+          isFirstApply: isFirstSave,
+          backupStatus: BackupStageStatus.skipped,
+          validationStatus: ValidationStageStatus.failed,
+          validationError: safeErr,
+          applyStatus: ApplyStageStatus.blockedByValidation,
+          rollbackStatus: ConfigRollbackStatus.notNeeded,
+          errorCode: 'core_validation_failed',
+          message: '内核预校验异常：$safeErr',
+          completedAt: DateTime.now().toUtc(),
+        );
+        _lastConfigApplyDetail = res;
+        return res;
+      }
+    }
+
     final backupRes = await createBackupDetailed(
       profileId: profileId,
       reason: reason,
@@ -2766,18 +3140,11 @@ class ProfileManager extends ChangeNotifier {
       return res;
     }
 
-    var coreValidationStatus = ValidationStageStatus.passed;
-    if (applyToCore && coreSession != null && coreSession!.backend.isRunning) {
-      var coreValidationPassed = false;
+    if (shouldApplyToCore) {
       try {
-        final coreErr =
-            await coreSession!.backend.validateConfigFile(yamlFile.path);
-        if (coreErr != null && coreErr.trim().isNotEmpty) {
-          coreValidationStatus = ValidationStageStatus.failed;
-          throw StateError(coreErr);
-        }
-        coreValidationPassed = true;
-        final ok = await coreSession!.loadConfigFile(yamlFile.path);
+        // Route through _syncActiveProfileToSession so enabled overrides &
+        // trusted scripts are compiled and applied cleanly (T1-P1-13 / T4-P1-04).
+        final ok = await _syncActiveProfileToSession(applyIfRunning: true);
         if (!ok) {
           throw StateError(coreSession!.lastError.isNotEmpty
               ? coreSession!.lastError
@@ -2800,17 +3167,13 @@ class ProfileManager extends ChangeNotifier {
             backupStatus: backupRes.status,
             backupId: backupRes.entry?.id ?? '',
             backupError: backupRes.errorMessage,
-            validationStatus: coreValidationStatus,
-            validationError: coreValidationPassed ? '' : safeErr,
-            applyStatus: coreValidationPassed
-                ? ApplyStageStatus.failed
-                : ApplyStageStatus.blockedByValidation,
-            applyError: coreValidationPassed ? safeErr : '',
+            validationStatus: ValidationStageStatus.passed,
+            validationError: '',
+            applyStatus: ApplyStageStatus.failed,
+            applyError: safeErr,
             rollbackStatus: ConfigRollbackStatus.notAttempted,
             rollbackDetail: '无可用旧版本可供自动回滚',
-            errorCode: coreValidationPassed
-                ? 'core_apply_failed'
-                : 'core_validation_failed',
+            errorCode: 'core_apply_failed',
             message: '内核应用失败（$safeErr），无可用旧版本可供自动回滚',
             completedAt: DateTime.now().toUtc(),
           );
@@ -2834,17 +3197,13 @@ class ProfileManager extends ChangeNotifier {
             backupStatus: backupRes.status,
             backupId: backupRes.entry?.id ?? '',
             backupError: backupRes.errorMessage,
-            validationStatus: coreValidationStatus,
-            validationError: coreValidationPassed ? '' : safeErr,
-            applyStatus: coreValidationPassed
-                ? ApplyStageStatus.failed
-                : ApplyStageStatus.blockedByValidation,
-            applyError: coreValidationPassed ? safeErr : '',
+            validationStatus: ValidationStageStatus.passed,
+            validationError: '',
+            applyStatus: ApplyStageStatus.failed,
+            applyError: safeErr,
             rollbackStatus: ConfigRollbackStatus.succeeded,
             rollbackDetail: rbDetail,
-            errorCode: coreValidationPassed
-                ? 'core_apply_failed'
-                : 'core_validation_failed',
+            errorCode: 'core_apply_failed',
             message: '内核应用失败（$safeErr），$rbDetail',
             completedAt: DateTime.now().toUtc(),
           );
@@ -2863,12 +3222,10 @@ class ProfileManager extends ChangeNotifier {
             backupStatus: backupRes.status,
             backupId: backupRes.entry?.id ?? '',
             backupError: backupRes.errorMessage,
-            validationStatus: coreValidationStatus,
-            validationError: coreValidationPassed ? '' : safeErr,
-            applyStatus: coreValidationPassed
-                ? ApplyStageStatus.failed
-                : ApplyStageStatus.blockedByValidation,
-            applyError: coreValidationPassed ? safeErr : '',
+            validationStatus: ValidationStageStatus.passed,
+            validationError: '',
+            applyStatus: ApplyStageStatus.failed,
+            applyError: safeErr,
             rollbackStatus: ConfigRollbackStatus.failed,
             rollbackDetail: safeRb,
             errorCode: 'core_apply_and_rollback_failed',
@@ -2882,14 +3239,17 @@ class ProfileManager extends ChangeNotifier {
     }
 
     _bumpProfileRevision(profileId);
-    _profiles[idx] = profile.copyWith(
-      updatedAt: DateTime.now(),
-      proxyCount: val.proxyCount,
-      groupCount: val.groupCount,
-      ruleCount: val.ruleCount,
-      unknownTopLevelKeys: val.unknownTopLevelKeys,
-    );
-    await _indexProfileYamlAsync(_profiles[idx], newYaml);
+    final currentIdx = _profiles.indexWhere((p) => p.id == profileId);
+    if (currentIdx >= 0) {
+      _profiles[currentIdx] = _profiles[currentIdx].copyWith(
+        updatedAt: DateTime.now(),
+        proxyCount: val.proxyCount,
+        groupCount: val.groupCount,
+        ruleCount: val.ruleCount,
+        unknownTopLevelKeys: val.unknownTopLevelKeys,
+      );
+      await _indexProfileYamlAsync(_profiles[currentIdx], newYaml);
+    }
     if (_activeProfileId == profileId) {
       final entry = _profileNodeIndex[profileId];
       if (entry != null) {
@@ -2898,7 +3258,7 @@ class ProfileManager extends ChangeNotifier {
           sourceKey: entry.sourceKey,
           nodeIdByName: entry.nodeIdByName,
           updateLiveNodeMap:
-              applyToCore || _coreSession?.backend.isRunning != true,
+              shouldApplyToCore || _coreSession?.backend.isRunning != true,
         );
       }
     }
@@ -2910,6 +3270,8 @@ class ProfileManager extends ChangeNotifier {
       BackupStageStatus.failed => '注意：备份失败',
       BackupStageStatus.skipped => '未创建备份',
     };
+    final inactiveNote =
+        (applyToCore && profileId != _activeProfileId) ? '（非当前激活配置，未切换运行内核）' : '';
     final res = ConfigApplyDetailedResult(
       success: true,
       profileId: profileId,
@@ -2918,13 +3280,13 @@ class ProfileManager extends ChangeNotifier {
       backupId: backupRes.entry?.id ?? '',
       backupError: backupRes.errorMessage,
       validationStatus: ValidationStageStatus.passed,
-      applyStatus: applyToCore && coreSession?.backend.isRunning == true
+      applyStatus: shouldApplyToCore
           ? ApplyStageStatus.succeeded
           : ApplyStageStatus.notAttempted,
       rollbackStatus: ConfigRollbackStatus.notNeeded,
-      message: applyToCore && coreSession?.backend.isRunning == true
+      message: shouldApplyToCore
           ? '已保存并应用至内核（$backupNote）'
-          : '已保存（$backupNote）',
+          : '已保存（$backupNote）$inactiveNote',
       completedAt: DateTime.now().toUtc(),
     );
     _lastConfigApplyDetail = res;
@@ -3257,7 +3619,21 @@ class ProfileManager extends ChangeNotifier {
         throw StateError(err);
       }
       coreValidationPassed = true;
-      final ok = await cs.loadConfigFile(candidateFile.path);
+      final profileObj = getProfileById(compiled.profileId);
+      final bool ok;
+      if (profileObj != null) {
+        final effectiveIdx =
+            await _effectiveNodeIndexForActive(profileObj, candidateFile.path);
+        ok = await cs.applyActiveProfileConfig(
+          profileId: compiled.profileId,
+          yamlPath: candidateFile.path,
+          sourceKey: effectiveIdx.sourceKey,
+          nodeIdByName: effectiveIdx.nodeIdByName,
+          force: true,
+        );
+      } else {
+        ok = await cs.loadConfigFile(candidateFile.path);
+      }
       if (!ok) {
         throw StateError(cs.lastError.isNotEmpty ? cs.lastError : '内核应用失败');
       }
@@ -3407,6 +3783,9 @@ class ProfileManager extends ChangeNotifier {
   }
 
   Future<void> _saveOverridesList(List<ConfigOverrideEntry> list) async {
+    if (_overridesLoadFailed) {
+      throw StateError('覆写索引文件加载失败，已阻止覆盖以保护原有数据');
+    }
     await _atomicWriteText(
       _overridesFile,
       const JsonEncoder.withIndent('  ').convert([
@@ -3641,7 +4020,10 @@ class ProfileManager extends ChangeNotifier {
       _pendingSealedInlineBySourceId = null;
       for (final s in stamped.sources) {
         if (s.inlineText.isNotEmpty) {
+          _undecryptedInlineSourceIds.remove(s.id);
           LogRedactor.registerSensitiveValue(s.inlineText);
+        } else if (!_undecryptedInlineSourceIds.contains(s.id)) {
+          _undecryptedInlineSourceIds.remove(s.id);
         }
       }
       _updateRecipesPersistence(
@@ -3699,6 +4081,7 @@ class ProfileManager extends ChangeNotifier {
   );
 
   Future<void> deleteRecipe(String id) async {
+    final removedRecipe = _recipes.where((r) => r.id == id).firstOrNull;
     final candidate = _recipes.where((r) => r.id != id).toList();
     final inlineCount = candidate.fold<int>(
       0,
@@ -3715,6 +4098,14 @@ class ProfileManager extends ChangeNotifier {
         ..clear()
         ..addAll(_pendingSealedInlineBySourceId ?? const {});
       _pendingSealedInlineBySourceId = null;
+      if (removedRecipe != null) {
+        for (final s in removedRecipe.sources) {
+          _undecryptedInlineSourceIds.remove(s.id);
+          if (s.inlineText.isNotEmpty) {
+            LogRedactor.unregisterSensitiveValue(s.inlineText);
+          }
+        }
+      }
       _updateRecipesPersistence(
         WorkshopPersistenceEntry(
           status: WorkshopPersistenceStatus.saved,
@@ -3782,20 +4173,30 @@ class ProfileManager extends ChangeNotifier {
     );
   }
 
-  Future<void> updateRemoteSubStoreSettings(RemoteSubStoreSettings next) async {
+  Future<void> updateRemoteSubStoreSettings(
+    RemoteSubStoreSettings next, {
+    bool preserveExistingSealedToken = true,
+  }) async {
     try {
+      final keepSealed = preserveExistingSealedToken &&
+          _remoteApiTokenUndecrypted &&
+          next.apiToken.trim().isEmpty;
       final serialized = await _serializeSettings(
         geo: _geoSettings,
         remote: next,
+        preserveExistingSealedToken: keepSealed,
       );
       await _atomicWriteText(_settingsFile, serialized.jsonText);
       // Commit in-memory state ONLY after atomic write succeeds.
       _remoteSubStore = next;
       _sealedRemoteApiToken = serialized.sealedApiToken;
       if (next.apiToken.trim().isNotEmpty) {
+        _remoteApiTokenUndecrypted = false;
         LogRedactor.registerSensitiveValue(next.apiToken.trim());
+      } else if (!keepSealed) {
+        _remoteApiTokenUndecrypted = false;
       }
-      final hasSecret = next.hasApiToken;
+      final hasSecret = next.hasApiToken || serialized.sealedApiToken.isNotEmpty;
       _updateRemotePersistence(
         WorkshopPersistenceEntry(
           status: WorkshopPersistenceStatus.saved,
@@ -4103,8 +4504,10 @@ class ProfileManager extends ChangeNotifier {
         storageDir;
     await Directory(homeDir).create(recursive: true);
     final target = File('$homeDir${Platform.pathSeparator}${spec.$2}');
-    final backup = File('${target.path}.bak');
-    final tmp = File('${target.path}.tmp');
+    final uniqueTag =
+        '${pid}_${DateTime.now().microsecondsSinceEpoch}_${++_tmpSeq}';
+    final backup = File('${target.path}.$uniqueTag.bak');
+    final tmp = File('${target.path}.$uniqueTag.tmp');
     final hadExistingFile = target.existsSync();
     var backupCreated = false;
     try {
@@ -4113,13 +4516,31 @@ class ProfileManager extends ChangeNotifier {
         backupCreated = true;
       }
       await src.copy(tmp.path);
-      await tmp.rename(target.path);
+      try {
+        await tmp.rename(target.path);
+      } on FileSystemException catch (renameErr) {
+        // Windows mmap lock while Mihomo core holds the Geo DB open (T1-P2-14).
+        if (Platform.isWindows && coreSession?.backend.isRunning == true) {
+          throw FileSystemException(
+            '运行中内核正占用 ${spec.$2}（Windows 文件映射锁定），请先停止内核后重试导入',
+            target.path,
+            renameErr.osError,
+          );
+        }
+        rethrow;
+      }
       _geoErrors.remove(spec.$1);
+      final coreRunning = coreSession?.backend.isRunning == true;
+      var reloadNote = '';
+      if (coreRunning) {
+        final reloaded = await _syncActiveProfileToSession(applyIfRunning: true);
+        reloadNote = reloaded ? '，已触发内核重载' : '，内核重载未完成（重启内核后生效）';
+      }
       final msg = hadExistingFile
           ? (backupCreated
-              ? '已导入 ${spec.$2}（${formatTrafficBytes(stat.size)}），已备份原有文件'
-              : '已导入 ${spec.$2}（${formatTrafficBytes(stat.size)}），未能创建旧文件备份')
-          : '已首次导入 ${spec.$2}（${formatTrafficBytes(stat.size)}），此前无旧文件，未创建备份';
+              ? '已导入 ${spec.$2}（${formatTrafficBytes(stat.size)}），已备份原有文件$reloadNote'
+              : '已导入 ${spec.$2}（${formatTrafficBytes(stat.size)}），未能创建旧文件备份$reloadNote')
+          : '已首次导入 ${spec.$2}（${formatTrafficBytes(stat.size)}），此前无旧文件，未创建备份$reloadNote';
       _lastGeoImportResult = GeoImportResult(
         success: true,
         geoType: spec.$1,
@@ -4149,7 +4570,7 @@ class ProfileManager extends ChangeNotifier {
       try {
         if (tmp.existsSync()) await tmp.delete();
         if (backupCreated && backup.existsSync()) {
-          await backup.copy(target.path);
+          await _atomicCopyFile(backup, target);
           rolledBack = true;
         }
       } catch (_) {}
@@ -4188,6 +4609,22 @@ class ProfileManager extends ChangeNotifier {
   // HTTP Fetch Helper (controlled redirects, size cap, exact header parsing)
   // ---------------------------------------------------------------------------
 
+  bool _isRestrictedRedirectHost(String host) {
+    final h = host.trim().toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    if (h == 'localhost' || h.endsWith('.localhost')) return true;
+    final ip = InternetAddress.tryParse(h);
+    if (ip == null) return false;
+    if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) return true;
+    final b = ip.rawAddress;
+    if (b.length == 4) {
+      if (b[0] == 0) return true;
+      if (b[0] == 169 && b[1] == 254) return true;
+    } else if (b.length == 16) {
+      if (b.every((x) => x == 0)) return true;
+    }
+    return false;
+  }
+
   Future<_FetchedSubscription> _fetchSubscriptionHttp({
     required Uri uri,
     required String userAgent,
@@ -4195,6 +4632,8 @@ class ProfileManager extends ChangeNotifier {
   }) async {
     final client = HttpClient()
       ..connectionTimeout = Duration(seconds: timeoutSeconds);
+    final initialHost = uri.host.toLowerCase();
+    final initialRestricted = _isRestrictedRedirectHost(initialHost);
     try {
       var currentUri = uri;
       final startedHttps = uri.isScheme('https');
@@ -4234,6 +4673,9 @@ class ProfileManager extends ChangeNotifier {
           final nextUri = currentUri.resolve(loc);
           if (nextUri.userInfo.isNotEmpty) {
             throw const HttpException('已拦截含内嵌凭据的重定向目标');
+          }
+          if (!initialRestricted && _isRestrictedRedirectHost(nextUri.host)) {
+            throw const HttpException('已拦截指向本地回环或链路本地地址的重定向');
           }
           currentUri = nextUri;
           await resp.drain<void>();
@@ -4328,9 +4770,22 @@ class ProfileManager extends ChangeNotifier {
     _detachNodeExitStoreListener();
     _detachGeoUpdateListener();
     _ownedNodeExitStore?.dispose();
+    for (final p in _profiles) {
+      if (p.url.trim().isNotEmpty) {
+        LogRedactor.unregisterSensitiveValue(p.url.trim());
+      }
+    }
+    if (_remoteSubStore.apiToken.trim().isNotEmpty) {
+      LogRedactor.unregisterSensitiveValue(_remoteSubStore.apiToken.trim());
+    }
+    _sealedUrlByProfileId.clear();
+    _sealedInlineBySourceId.clear();
+    _undecryptedInlineSourceIds.clear();
+    _profileRevisions.clear();
     _profileNodeIndex.clear();
     _yamlCache.clear();
     _yamlCacheMeta.clear();
+    _yamlCacheTotalBytes = 0;
     super.dispose();
   }
 }

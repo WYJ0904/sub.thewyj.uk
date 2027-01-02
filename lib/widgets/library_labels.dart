@@ -42,9 +42,23 @@ class LibraryLabels {
         name.contains('://') ||
         name.contains('\\') ||
         name.startsWith('/')) {
-      return item.kind.title;
+      return kindTitle(item.kind, english: english);
     }
     return LogRedactor.sanitizeError(name);
+  }
+
+  static String kindTitle(Kind kind, {bool english = false}) {
+    if (!english) return kind.title;
+    return switch (kind) {
+      Kind.subscription => 'Subscriptions',
+      Kind.yaml => 'Local YAML',
+      Kind.rules => 'Rules and sets',
+      Kind.override => 'YAML overrides',
+      Kind.favorite => 'Favorites',
+      Kind.selection => 'Group preferences',
+      Kind.setting => 'General settings',
+      Kind.resource => 'Resources',
+    };
   }
 
   String display(RecordItem item) {

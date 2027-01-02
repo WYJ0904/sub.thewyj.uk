@@ -73,6 +73,8 @@ class _FieldsState extends State<_Fields> {
     }
   }
 
+  final _revealedFields = <String>{};
+
   @override
   void dispose() {
     for (final field in fields.values) {
@@ -171,7 +173,7 @@ class _FieldsState extends State<_Fields> {
       child: TextField(
         key: ValueKey('draft-$key'),
         controller: fields[key],
-        obscureText: secret,
+        obscureText: secret && !_revealedFields.contains(key),
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
         autocorrect: false,
@@ -198,6 +200,22 @@ class _FieldsState extends State<_Fields> {
             horizontal: 13,
             vertical: 12,
           ),
+          suffixIcon: secret
+              ? IconButton(
+                  tooltip: _revealedFields.contains(key) ? '隐藏' : '显示',
+                  onPressed: () => setState(() {
+                    if (!_revealedFields.add(key)) {
+                      _revealedFields.remove(key);
+                    }
+                  }),
+                  icon: Icon(
+                    _revealedFields.contains(key)
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 18,
+                  ),
+                )
+              : null,
           border: OutlineInputBorder(
             borderSide: BorderSide.none,
             borderRadius: BorderRadius.circular(6),
@@ -230,8 +248,8 @@ class _FieldsState extends State<_Fields> {
                   child: Text(v.value),
                 ),
             ],
-            child: SizedBox(
-              height: 48,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
               child: Row(
                 children: [
                   const Expanded(child: Text('组类型')),
@@ -256,7 +274,10 @@ class _FieldsState extends State<_Fields> {
             children: [
               Expanded(child: field('server', '服务器地址')),
               const SizedBox(width: 12),
-              SizedBox(width: 96, child: field('port', '端口', number: true)),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 96, maxWidth: 130),
+                child: field('port', '端口', number: true),
+              ),
             ],
           ),
           if (uuidType(type) || original.containsKey('uuid'))

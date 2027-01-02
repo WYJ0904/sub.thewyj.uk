@@ -137,7 +137,10 @@ void main() {
   Future<void> tap(WidgetTester tester, String text) async {
     await tester.ensureVisible(find.text(text));
     await tester.tap(find.text(text));
-    await tester.pumpAndSettle();
+    // UI-P2-13 shows an indeterminate LinearProgressIndicator while checking/
+    // verifying/installing, so use bounded pumps instead of pumpAndSettle().
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
   }
 
   testWidgets('early cold result, defer, manual check, no duplicate dialog', (
@@ -175,7 +178,8 @@ void main() {
     await tap(t, '重试');
     expect(api.retries, 2);
     api.emit(AppUpdateStatus.verifying);
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 200));
     expect(find.text('正在校验安装包'), findsOneWidget);
     expect(find.text('立即安装'), findsNothing);
     api.state = api.state.copyWith(downloadedFilePath: 'test.exe');

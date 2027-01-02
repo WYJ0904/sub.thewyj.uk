@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_version.dart';
 import 'mihomo_models.dart';
 
 /// Unified privacy redactor for logs, diagnostics, exports, and error messages.
@@ -14,8 +15,56 @@ import 'mihomo_models.dart';
 class LogRedactor {
   LogRedactor._();
 
-  static final Set<String> _dynamicSensitiveValues = <String>{};
+  static const int maxDynamicSecrets = 512;
+  static const int _maxVerbatimSecretLength = 512;
+  static final LinkedHashSet<String> _dynamicSensitiveValues =
+      LinkedHashSet<String>();
   static List<String>? _cachedSortedDynamicSecrets;
+
+  static final Set<String> _sensitiveQueryKeys = {
+    'token',
+    'access_token',
+    'access-token',
+    'refresh_token',
+    'refresh-token',
+    'id_token',
+    'id-token',
+    'secret',
+    'key',
+    'api_key',
+    'api-key',
+    'apikey',
+    'api_token',
+    'api-token',
+    'auth',
+    'password',
+    'passwd',
+    'pass',
+    'passphrase',
+    'uuid',
+    'sig',
+    'signature',
+    'code',
+    'sid',
+    'sub',
+    'subscribe',
+  };
+
+  static bool _addDynamicSecret(String value) {
+    final trimmed = value.trim();
+    if (trimmed.length < 4 || trimmed.length > _maxVerbatimSecretLength) {
+      return false;
+    }
+    if (_dynamicSensitiveValues.remove(trimmed)) {
+      _dynamicSensitiveValues.add(trimmed);
+      return false;
+    }
+    _dynamicSensitiveValues.add(trimmed);
+    while (_dynamicSensitiveValues.length > maxDynamicSecrets) {
+      _dynamicSensitiveValues.remove(_dynamicSensitiveValues.first);
+    }
+    return true;
+  }
 
   /// Registers exact secret strings (e.g., active subscription URL, controller
   /// secret, WebDAV password) so they are scrubbed even when appearing without
@@ -23,15 +72,62 @@ class LogRedactor {
   static void registerSensitiveValue(String? raw) {
     final trimmed = raw?.trim() ?? '';
     if (trimmed.length < 4) return;
-    var changed = _dynamicSensitiveValues.add(trimmed);
-    // Also register URL without trailing slash or fragment.
+    var changed = false;
+    // Skip verbatim registration of multi-KB YAML/text blobs; extract embedded
+    // proxy URIs, HTTP(S) URLs, and key-value secrets instead (STAB-04).
+    if (trimmed.length > _maxVerbatimSecretLength) {
+      for (final m in _proxyUriRe.allMatches(trimmed)) {
+        final full = m.group(0);
+        if (full != null) changed = _addDynamicSecret(full) || changed;
+      }
+      for (final m in _urlWithQueryOrUserInfoRe.allMatches(trimmed)) {
+        final full = m.group(0);
+        if (full != null) {
+          final uri = Uri.tryParse(full);
+          if (uri != null &&
+              (uri.hasQuery || uri.userInfo.isNotEmpty || uri.hasFragment)) {
+            changed = _addDynamicSecret(full) || changed;
+            if (uri.query.isNotEmpty) {
+              changed = _addDynamicSecret(uri.query) || changed;
+            }
+            if (uri.userInfo.isNotEmpty) {
+              changed = _addDynamicSecret(uri.userInfo) || changed;
+            }
+            for (final entry in uri.queryParameters.entries) {
+              final k = entry.key.toLowerCase();
+              final v = entry.value.trim();
+              if ((_sensitiveQueryKeys.contains(k) && v.length >= 8) ||
+                  v.length >= 20) {
+                changed = _addDynamicSecret(v) || changed;
+              }
+            }
+          }
+        }
+      }
+      if (changed) _cachedSortedDynamicSecrets = null;
+      return;
+    }
+
+    changed = _addDynamicSecret(trimmed);
+    // Also register URL parts & individual sensitive query parameter values.
     final uri = Uri.tryParse(trimmed);
     if (uri != null && uri.hasScheme && uri.hasAuthority) {
       if (uri.query.isNotEmpty) {
-        changed = _dynamicSensitiveValues.add(uri.query) || changed;
+        changed = _addDynamicSecret(uri.query) || changed;
       }
       if (uri.userInfo.isNotEmpty) {
-        changed = _dynamicSensitiveValues.add(uri.userInfo) || changed;
+        changed = _addDynamicSecret(uri.userInfo) || changed;
+      }
+      if (uri.hasFragment && uri.fragment.trim().length >= 8) {
+        changed = _addDynamicSecret(uri.fragment.trim()) || changed;
+      }
+      for (final entry in uri.queryParameters.entries) {
+        final k = entry.key.toLowerCase();
+        final v = entry.value.trim();
+        if ((_sensitiveQueryKeys.contains(k) && v.length >= 8) ||
+            v.length >= 20) {
+          changed = _addDynamicSecret(v) || changed;
+        }
       }
     }
     if (changed) _cachedSortedDynamicSecrets = null;
@@ -41,7 +137,29 @@ class LogRedactor {
   static void unregisterSensitiveValue(String? raw) {
     final trimmed = raw?.trim() ?? '';
     if (trimmed.isEmpty) return;
-    if (_dynamicSensitiveValues.remove(trimmed)) {
+    var changed = _dynamicSensitiveValues.remove(trimmed);
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.hasScheme && uri.hasAuthority) {
+      if (uri.query.isNotEmpty) {
+        changed = _dynamicSensitiveValues.remove(uri.query) || changed;
+      }
+      if (uri.userInfo.isNotEmpty) {
+        changed = _dynamicSensitiveValues.remove(uri.userInfo) || changed;
+      }
+      if (uri.hasFragment && uri.fragment.trim().length >= 8) {
+        changed =
+            _dynamicSensitiveValues.remove(uri.fragment.trim()) || changed;
+      }
+      for (final entry in uri.queryParameters.entries) {
+        final k = entry.key.toLowerCase();
+        final v = entry.value.trim();
+        if ((_sensitiveQueryKeys.contains(k) && v.length >= 8) ||
+            v.length >= 20) {
+          changed = _dynamicSensitiveValues.remove(v) || changed;
+        }
+      }
+    }
+    if (changed) {
       _cachedSortedDynamicSecrets = null;
     }
   }
@@ -60,16 +178,22 @@ class LogRedactor {
     r'''/(?:home|Users)/[^/\s"'<>`]+|/data/user/\d+/[^\s"'<>`]+''',
   );
 
+  /// Scrubs local OS user/app directory paths from logs and diagnostic exports.
+  static String scrubUserPaths(String input) {
+    if (input.isEmpty) return input;
+    var msg = input.replaceAll(_winUserPathRe, r'<USER_DIR>');
+    msg = msg.replaceAll(_posixUserPathRe, '<APP_DIR>');
+    return msg;
+  }
+
   /// Sanitizes an exception or error message for UI display and persistence:
   /// scrubs secrets, URLs, credentials, AND local user/device paths.
   static String sanitizeError(
     Object error, {
     Iterable<String> extraSecrets = const [],
   }) {
-    var msg = redact(error.toString(), extraSecrets: extraSecrets);
-    msg = msg.replaceAll(_winUserPathRe, r'<USER_DIR>');
-    msg = msg.replaceAll(_posixUserPathRe, '<APP_DIR>');
-    return msg;
+    final msg = redact(error.toString(), extraSecrets: extraSecrets);
+    return scrubUserPaths(msg);
   }
 
   static final RegExp _urlWithQueryOrUserInfoRe = RegExp(
@@ -77,11 +201,11 @@ class LogRedactor {
     caseSensitive: false,
   );
   static final RegExp _proxyUriRe = RegExp(
-    r'''\b(ss|ssr|vmess|vless|trojan|hysteria2?|hy2|tuic|socks5?h?)://([^\s"'<>`]+)''',
+    r'''\b(ss|ssr|vmess|vless|trojan|hysteria2?|hy2|tuic|socks5?h?|wg|wireguard|anytls|snell)://([^\s"'<>`]+)''',
     caseSensitive: false,
   );
   static final RegExp _keyValueSecretRe = RegExp(
-    r'''(["']?(?:secret|password|passwd|pass|token|access[_-]?token|refresh[_-]?token|api[_-]?key|x-api-key|auth|authorization|cookie|set-cookie|uuid|psk|private[_-]?key|age-secret-key|sub[_-]?url|subscription[_-]?url)["']?\s*[:=]\s*["']?)((?:bearer|basic)\s+)?([^\s"',}\]]+)''',
+    r'''(["']?(?:secret|password|passwd|pass|passphrase|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|api[_-]?token|x-api-key|auth|auth[_-]?str|authorization|proxy-authorization|cookie|set-cookie|uuid|psk|pre[_-]?shared[_-]?key|preshared[_-]?key|private[_-]?key|client[_-]?key|public[_-]?key|short[_-]?id|salamander|obfs[_-]?password|age-secret-key|sub[_-]?url|subscription[_-]?url)["']?\s*[:=]\s*)((?:bearer|basic)\s+)?("[^"\r\n]*"|'[^'\r\n]*'|[^\s"',}\]]+)''',
     caseSensitive: false,
   );
   static final RegExp _emailRe = RegExp(
@@ -147,14 +271,19 @@ class LogRedactor {
             uri.pathSegments.any((seg) => seg.length >= 20);
         final hasSensitiveQuery = uri.query.isNotEmpty;
         final hasUserInfo = uri.userInfo.isNotEmpty;
-        if (!hasUserInfo && !hasSensitiveQuery && !looksLikeSubPath) {
+        final hasFragment = uri.hasFragment;
+        if (!hasUserInfo &&
+            !hasSensitiveQuery &&
+            !hasFragment &&
+            !looksLikeSubPath) {
           return full;
         }
         final authority = uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
         final userPart = hasUserInfo ? '***:***@' : '';
         final pathPart = looksLikeSubPath ? '/***' : uri.path;
         final queryPart = hasSensitiveQuery ? '?[REDACTED]' : '';
-        return '$scheme://$userPart$authority$pathPart$queryPart';
+        final fragPart = hasFragment ? '#[REDACTED]' : '';
+        return '$scheme://$userPart$authority$pathPart$queryPart$fragPart';
       });
     }
 
@@ -173,6 +302,13 @@ class LogRedactor {
       out = out.replaceAllMapped(_keyValueSecretRe, (m) {
         final prefix = m.group(1)!;
         final scheme = m.group(2) ?? '';
+        final val = m.group(3) ?? '';
+        if (val.length >= 2 &&
+            ((val.startsWith('"') && val.endsWith('"')) ||
+                (val.startsWith("'") && val.endsWith("'")))) {
+          final q = val[0];
+          return '$prefix$scheme$q[REDACTED]$q';
+        }
         return '$prefix$scheme[REDACTED]';
       });
     }
@@ -541,7 +677,7 @@ class DiagnosticsEngine {
   static String formatReport({
     required List<DiagnosticFinding> findings,
     required List<CoreLogEntry> recentLogs,
-    String appVersion = '1.0.1',
+    String appVersion = kMeridianVersionName,
     String platformLabel = '',
   }) {
     final buf = StringBuffer()
@@ -564,7 +700,9 @@ class DiagnosticsEngine {
             '  回滚状态: ${f.rollbackStatus.label}${f.rollbackDetail.isNotEmpty ? "（${f.rollbackDetail}）" : ""}',
           );
         }
-        buf.writeln('  样本: ${LogRedactor.redact(f.sampleLine)}');
+        buf.writeln(
+          '  样本: ${LogRedactor.scrubUserPaths(LogRedactor.redact(f.sampleLine))}',
+        );
       }
     }
     buf
@@ -572,7 +710,7 @@ class DiagnosticsEngine {
       ..writeln('--- 最近日志 (${recentLogs.length} 条, 已脱敏) ---');
     for (final e in recentLogs) {
       buf.writeln(
-        '[${e.at.toIso8601String()}] [${e.level.toUpperCase()}] ${LogRedactor.redact(e.message)}',
+        '[${e.at.toIso8601String()}] [${e.level.toUpperCase()}] ${LogRedactor.scrubUserPaths(LogRedactor.redact(e.message))}',
       );
     }
     return buf.toString();
@@ -631,6 +769,7 @@ class LogStore extends ChangeNotifier {
   int _droppedCount = 0;
   int _diskBytesWritten = 0;
   bool _diskInitDone = false;
+  DateTime? _rotateBackoffUntil;
   Future<void> _diskQueue = Future<void>.value();
   bool _disposed = false;
 
@@ -785,7 +924,7 @@ class LogStore extends ChangeNotifier {
     String outputPath, {
     List<CoreLogEntry>? subset,
     List<DiagnosticFinding>? findings,
-    String appVersion = '1.0.1',
+    String appVersion = kMeridianVersionName,
   }) async {
     final target = File(outputPath);
     await target.parent.create(recursive: true);
@@ -799,7 +938,7 @@ class LogStore extends ChangeNotifier {
         : list
             .map(
               (e) =>
-                  '[${e.at.toIso8601String()}] [${e.level.toUpperCase()}] ${LogRedactor.redact(e.message)}',
+                  '[${e.at.toIso8601String()}] [${e.level.toUpperCase()}] ${LogRedactor.scrubUserPaths(LogRedactor.redact(e.message))}',
             )
             .join('\n');
     await target.writeAsString('$text\n', flush: true);
@@ -873,8 +1012,40 @@ class LogStore extends ChangeNotifier {
             final lineBytes = line.length;
             if (_diskBytesWritten + chunkBytes + lineBytes > maxDiskFileBytes) {
               await flushChunk();
-              await _rotate(dir);
-              _diskBytesWritten = 0;
+              final now = DateTime.now();
+              final canRotate = _rotateBackoffUntil == null ||
+                  !now.isBefore(_rotateBackoffUntil!);
+              if (canRotate) {
+                final rotated = await _rotate(dir);
+                if (rotated) {
+                  _diskBytesWritten = 0;
+                  _rotateBackoffUntil = null;
+                } else {
+                  // Rotation failed (e.g., Windows lock): attempt in-place
+                  // truncation before falling back to accurate byte count + backoff.
+                  var truncated = false;
+                  try {
+                    if (active.existsSync()) {
+                      await active.writeAsString('', flush: true);
+                      _diskBytesWritten = 0;
+                      truncated = true;
+                    }
+                  } catch (_) {}
+                  if (!truncated) {
+                    _rotateBackoffUntil = now.add(const Duration(seconds: 30));
+                    if (active.existsSync()) {
+                      try {
+                        _diskBytesWritten = await active.length();
+                      } catch (_) {}
+                    }
+                    // Drop excess line while locked so disk cannot grow unbounded.
+                    continue;
+                  }
+                }
+              } else {
+                // In rotation backoff: avoid unbounded disk growth.
+                continue;
+              }
             }
             chunk.write(line);
             chunkBytes += lineBytes;
@@ -888,17 +1059,25 @@ class LogStore extends ChangeNotifier {
     });
   }
 
-  Future<void> _rotate(Directory dir) async {
-    final oldest = File('${dir.path}${Platform.pathSeparator}core.${maxDiskFiles - 1}.log');
+  Future<bool> _rotate(Directory dir) async {
+    final active = File('${dir.path}${Platform.pathSeparator}core.log');
     if (maxDiskFiles <= 1) {
-      final active = File('${dir.path}${Platform.pathSeparator}core.log');
-      if (active.existsSync()) await active.writeAsString('', flush: true);
-      return;
+      if (!active.existsSync()) return true;
+      try {
+        await active.writeAsString('', flush: true);
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
+    final oldest =
+        File('${dir.path}${Platform.pathSeparator}core.${maxDiskFiles - 1}.log');
     if (oldest.existsSync()) {
       try {
         await oldest.delete();
-      } catch (_) {}
+      } catch (_) {
+        return false;
+      }
     }
     for (var i = maxDiskFiles - 2; i >= 1; i--) {
       final src = File('${dir.path}${Platform.pathSeparator}core.$i.log');
@@ -906,15 +1085,19 @@ class LogStore extends ChangeNotifier {
       if (src.existsSync()) {
         try {
           await src.rename(dst.path);
-        } catch (_) {}
+        } catch (_) {
+          return false;
+        }
       }
     }
-    final active = File('${dir.path}${Platform.pathSeparator}core.log');
     if (active.existsSync()) {
       try {
         await active.rename('${dir.path}${Platform.pathSeparator}core.1.log');
-      } catch (_) {}
+      } catch (_) {
+        return false;
+      }
     }
+    return true;
   }
 
   void _scheduleNotify() {

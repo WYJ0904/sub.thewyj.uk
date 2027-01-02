@@ -26,6 +26,22 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank() &&
     file(releaseStorePath).exists()
 
+val requireReleaseSigning = project.findProperty("requireReleaseSigning")
+    ?.toString()
+    ?.equals("true", ignoreCase = true) == true
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw GradleException(
+        "Release signing is required (-PrequireReleaseSigning=true) but keystore properties/env vars are missing or storeFile does not exist.",
+    )
+}
+
+val configuredTargetAbi = project.findProperty("targetAbi")?.toString()?.trim().orEmpty()
+val expectedCoreAbis: List<String> = if (configuredTargetAbi.isNotEmpty()) {
+    listOf(configuredTargetAbi)
+} else {
+    listOf("arm64-v8a", "x86_64")
+}
+
 android {
     namespace = "sub.thewyj.uk.meridian"
     compileSdk = flutter.compileSdkVersion
@@ -43,11 +59,10 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        val targetAbi = project.findProperty("targetAbi")?.toString()
-        if (!targetAbi.isNullOrBlank()) {
+        if (configuredTargetAbi.isNotEmpty()) {
             ndk {
                 abiFilters.clear()
-                abiFilters.add(targetAbi)
+                abiFilters.add(configuredTargetAbi)
             }
         }
     }
@@ -90,6 +105,39 @@ dependencies {
     implementation(files("libs/clash-core.jar"))
     // Pure Apache-2.0 QR decoder (GPL-3.0 compatible; no proprietary ML Kit/GMS).
     implementation("com.google.zxing:core:3.5.3")
+}
+
+val verifyNativeCoreLibs = tasks.register("verifyNativeCoreLibs") {
+    group = "verification"
+    description = "Fails packaging if required src/main/jniLibs/<abi>/libclash.so artifacts are missing."
+    doLast {
+        val jniRoot = file("src/main/jniLibs")
+        val missing = expectedCoreAbis.filter { abi ->
+            val soFile = file("src/main/jniLibs/$abi/libclash.so")
+            !soFile.isFile || soFile.length() == 0L
+        }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Missing native core library libclash.so for ABI(s): ${missing.joinToString(", ")} " +
+                    "under ${jniRoot.absolutePath}. Run tool/build_android_core.ps1 first.",
+            )
+        }
+        val coreJar = file("libs/clash-core.jar")
+        if (!coreJar.isFile || coreJar.length() == 0L) {
+            throw GradleException(
+                "Missing ${coreJar.absolutePath}. Run tool/build_android_core.ps1 first.",
+            )
+        }
+    }
+}
+
+// Gate APK/AAB packaging without blocking pure JVM unit tests (testDebugUnitTest).
+tasks.configureEach {
+    if (name.matches(Regex("""^merge.*JniLibFolders$""")) ||
+        name.matches(Regex("""^package(Debug|Release|Profile)$"""))
+    ) {
+        dependsOn(verifyNativeCoreLibs)
+    }
 }
 
 flutter {

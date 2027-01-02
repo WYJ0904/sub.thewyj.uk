@@ -67,11 +67,7 @@ extension _TrafficPage on _RealLogsScreenState {
         final pro = widget.state.isProMode;
         final profile = pm?.activeProfile;
         final quota = profile?.userinfo ?? SubscriptionUserinfo.empty;
-        final summary = history.query(
-          kind: _rangeKind,
-          customStart: _customStart,
-          customEnd: _customEnd,
-        );
+        final summary = _cachedTrafficSummary(history);
         final rank = summary.rankFor(_dimension);
         final c = MeridianColors.of(context);
         final style = MediaQuery.disableAnimationsOf(context)
@@ -107,8 +103,8 @@ extension _TrafficPage on _RealLogsScreenState {
                   child: AnimatedContainer(
                     duration: MeridianMotion.duration(context),
                     curve: MeridianMotion.curve,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    constraints: const BoxConstraints(minHeight: 44),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(6),
                       color: item == _rangeKind
@@ -214,9 +210,9 @@ extension _TrafficPage on _RealLogsScreenState {
               ),
           ],
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: SizedBox(
-              height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -399,8 +395,8 @@ class _TrafficRank extends StatelessWidget {
                     ],
                     Text('$share%', style: secondary),
                     const SizedBox(width: 12),
-                    SizedBox(
-                      width: 86,
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 86),
                       child: Text(
                         formatBytes(item.totalBytes),
                         textAlign: TextAlign.end,

@@ -1,5 +1,7 @@
 package com.follow.clash.core
 
+import android.net.InetAddresses
+import android.os.Build
 import com.follow.clash.core.mobile.Mobile
 import com.follow.clash.core.mobile.ResultHandler
 import com.follow.clash.core.mobile.TunHandler
@@ -43,7 +45,12 @@ object Core {
         require(port in 0..65535) { "Port out of range in address: $address" }
         val zoneIdx = host.indexOf('%')
         val cleanHost = if (zoneIdx >= 0) host.substring(0, zoneIdx) else host
-        return InetSocketAddress(InetAddress.getByName(cleanHost), port)
+        val addr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            InetAddresses.parseNumericAddress(cleanHost)
+        } else {
+            InetAddress.getByName(cleanHost)
+        }
+        return InetSocketAddress(addr, port)
     }
 
     fun startTun(
@@ -66,11 +73,15 @@ object Core {
                     source: String,
                     target: String,
                 ): Int {
-                    return resolveUid(
-                        protocol,
-                        parseInetSocketAddress(source),
-                        parseInetSocketAddress(target),
-                    )
+                    return try {
+                        resolveUid(
+                            protocol,
+                            parseInetSocketAddress(source),
+                            parseInetSocketAddress(target),
+                        )
+                    } catch (_: Throwable) {
+                        -1
+                    }
                 }
 
                 override fun resolvePackage(uid: Int): String = resolvePackage(uid)

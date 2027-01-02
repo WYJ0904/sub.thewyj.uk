@@ -118,18 +118,46 @@ Future<RuleEdit?> editRule(
         ),
       ),
       if (type != 'MATCH')
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('跳过 DNS 解析'),
-          value: noResolve,
-          onChanged: (v) => f.change(() => noResolve = v),
+        MergeSemantics(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => f.change(() => noResolve = !noResolve),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('跳过 DNS 解析')),
+                  MeridianSwitchMotion(
+                    control: Switch(
+                      value: noResolve,
+                      onChanged: (v) => f.change(() => noResolve = v),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       if (current == null)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('插入列表顶部'),
-          value: prepend,
-          onChanged: (v) => f.change(() => prepend = v),
+        MergeSemantics(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => f.change(() => prepend = !prepend),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('插入列表顶部')),
+                  MeridianSwitchMotion(
+                    control: Switch(
+                      value: prepend,
+                      onChanged: (v) => f.change(() => prepend = v),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
     ],
     submit: (f) {

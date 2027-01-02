@@ -364,6 +364,18 @@ class _RealNodesScreenState extends State<RealNodesScreen> {
                     else
                       PopupMenuButton<int>(
                         tooltip: '节点选项',
+                        color: c.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        popUpAnimationStyle:
+                            MeridianMotionScope.of(context).isReducedOrOff
+                            ? AnimationStyle.noAnimation
+                            : const AnimationStyle(
+                                duration: MeridianMotion.layout,
+                                reverseDuration: MeridianMotion.feedback,
+                                curve: MeridianMotion.curve,
+                              ),
                         icon: const Icon(Icons.more_horiz),
                         onSelected: (id) {
                           switch (id) {
@@ -593,6 +605,18 @@ class _RealNodesScreenState extends State<RealNodesScreen> {
                     )
                   : PopupMenuButton<String>(
                       tooltip: '选择代理组',
+                      color: c.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      popUpAnimationStyle:
+                          MeridianMotionScope.of(context).isReducedOrOff
+                          ? AnimationStyle.noAnimation
+                          : const AnimationStyle(
+                              duration: MeridianMotion.layout,
+                              reverseDuration: MeridianMotion.feedback,
+                              curve: MeridianMotion.curve,
+                            ),
                       onSelected: changeGroup,
                       initialValue: group.name,
                       itemBuilder: (_) => [
@@ -602,8 +626,8 @@ class _RealNodesScreenState extends State<RealNodesScreen> {
                             child: EmojiText(g.name),
                           ),
                       ],
-                      child: SizedBox(
-                        height: 44,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
                         child: Row(
                           children: [
                             Flexible(
@@ -1038,17 +1062,7 @@ class _NodeLine extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (delay.state == ProxyDelayState.ok)
-                          Text(
-                            '${delay.delayMs} ms',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                              color: c.inkBody,
-                            ),
-                          )
+                          DelayBadge(latencyMs: delay.delayMs ?? 0)
                         else
                           _DelayStatusBadge(result: delay),
                         const SizedBox(width: 6),
@@ -1116,7 +1130,7 @@ class _DelayStatusBadge extends StatelessWidget {
         style: monoStyle(context, size: 11, color: c.inkMuted),
       ),
       ProxyDelayState.slotBusy => Text(
-        '槽位忙',
+        '排队中',
         style: monoStyle(
           context,
           size: 11,

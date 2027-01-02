@@ -75,9 +75,11 @@ class EmojiAssetStore {
   /// Bounded LRU caches (insertion-ordered LinkedHashMap; oldest at first key).
   final LinkedHashMap<String, ui.Image> _emojiImageCache = LinkedHashMap();
   final Map<String, Future<ui.Image?>> _emojiImagePending = {};
+  final Map<String, int> _emojiRefCounts = {};
 
   final LinkedHashMap<String, PictureInfo> _flagPictureCache = LinkedHashMap();
   final Map<String, Future<PictureInfo?>> _flagPicturePending = {};
+  final Map<String, SvgBytesLoader> _flagLoaderCache = {};
 
   bool _initialized = false;
   Future<void>? _initFuture;
@@ -86,6 +88,31 @@ class EmojiAssetStore {
   int _imageMisses = 0;
   int _imageEvictions = 0;
   final Set<String> _missingKeys = {};
+  static const int _maxMissingKeys = 256;
+
+  void _recordMissingKey(String key) {
+    if (_missingKeys.length >= _maxMissingKeys) return;
+    _missingKeys.add(key);
+  }
+
+  /// Retains a canonical emoji key so mounted glyphs never have their image disposed.
+  void retainEmoji(String rawKey) {
+    final canonical = resolveEmojiKey(rawKey);
+    if (canonical == null) return;
+    _emojiRefCounts[canonical] = (_emojiRefCounts[canonical] ?? 0) + 1;
+  }
+
+  /// Releases a previously retained emoji key.
+  void releaseEmoji(String rawKey) {
+    final canonical = resolveEmojiKey(rawKey);
+    if (canonical == null) return;
+    final next = (_emojiRefCounts[canonical] ?? 0) - 1;
+    if (next <= 0) {
+      _emojiRefCounts.remove(canonical);
+    } else {
+      _emojiRefCounts[canonical] = next;
+    }
+  }
 
   bool get isInitialized => _initialized;
   RegionRegistry get regions => _regions;
@@ -189,7 +216,7 @@ class EmojiAssetStore {
   Uint8List? getEmojiPngBytes(String rawKey) {
     final canonical = resolveEmojiKey(rawKey);
     if (canonical == null) {
-      _missingKeys.add(rawKey);
+      _recordMissingKey(rawKey);
       return null;
     }
     return _twemojiPack?.getBytes(canonical);
@@ -216,6 +243,18 @@ class EmojiAssetStore {
     return _flagsPack?.getBytes(key);
   }
 
+  SvgBytesLoader? getFlagSvgLoader(String regionOrAlias) {
+    final key = resolveFlagKey(regionOrAlias);
+    if (key == null) return null;
+    final existing = _flagLoaderCache[key];
+    if (existing != null) return existing;
+    final bytes = _flagsPack?.getBytes(key);
+    if (bytes == null) return null;
+    final loader = SvgBytesLoader(bytes);
+    _flagLoaderCache[key] = loader;
+    return loader;
+  }
+
   /// Synchronously peeks a decoded emoji `ui.Image` from the LRU cache.
   ui.Image? peekEmojiImage(String rawKey) {
     final canonical = resolveEmojiKey(rawKey);
@@ -232,7 +271,7 @@ class EmojiAssetStore {
   Future<ui.Image?> loadEmojiImage(String rawKey) {
     final canonical = resolveEmojiKey(rawKey);
     if (canonical == null) {
-      _missingKeys.add(rawKey);
+      _recordMissingKey(rawKey);
       _imageMisses++;
       return Future.value(null);
     }
@@ -258,7 +297,7 @@ class EmojiAssetStore {
         _insertEmojiImage(canonical, img);
         return img;
       } catch (_) {
-        _missingKeys.add(canonical);
+        _recordMissingKey(canonical);
         return null;
       } finally {
         _emojiImagePending.remove(canonical);
@@ -271,13 +310,20 @@ class EmojiAssetStore {
 
   void _insertEmojiImage(String key, ui.Image image) {
     final existing = _emojiImageCache.remove(key);
-    if (existing != null && existing != image) {
+    if (existing != null && existing != image && (_emojiRefCounts[key] ?? 0) <= 0) {
       _deferDisposeImage(existing);
     }
     _emojiImageCache[key] = image;
-    while (_emojiImageCache.length > maxCachedEmojiImages) {
-      final oldestKey = _emojiImageCache.keys.first;
-      final oldestImg = _emojiImageCache.remove(oldestKey);
+    if (_emojiImageCache.length <= maxCachedEmojiImages) return;
+    final toEvict = <String>[];
+    for (final k in _emojiImageCache.keys) {
+      if (_emojiImageCache.length - toEvict.length <= maxCachedEmojiImages) break;
+      if ((_emojiRefCounts[k] ?? 0) <= 0) {
+        toEvict.add(k);
+      }
+    }
+    for (final k in toEvict) {
+      final oldestImg = _emojiImageCache.remove(k);
       _imageEvictions++;
       if (oldestImg != null) {
         _deferDisposeImage(oldestImg);
@@ -316,7 +362,7 @@ class EmojiAssetStore {
         _insertFlagPicture(key, info);
         return info;
       } catch (_) {
-        _missingKeys.add('flag:$key');
+        _recordMissingKey('flag:$key');
         return null;
       } finally {
         _flagPicturePending.remove(key);
@@ -328,7 +374,14 @@ class EmojiAssetStore {
   }
 
   void _insertFlagPicture(String key, PictureInfo info) {
-    _flagPictureCache.remove(key);
+    final existing = _flagPictureCache.remove(key);
+    if (existing != null && !identical(existing, info)) {
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        try {
+          existing.picture.dispose();
+        } catch (_) {}
+      });
+    }
     _flagPictureCache[key] = info;
     while (_flagPictureCache.length > maxCachedFlagPictures) {
       final oldestKey = _flagPictureCache.keys.first;

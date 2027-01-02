@@ -295,7 +295,9 @@ void main() {
       expect(File(downloaded.downloadedFilePath).existsSync(), isTrue);
 
       final installed = await svc.installUpdate();
-      expect(installed.status, AppUpdateStatus.installing);
+      // T4-P2-01: After handing off to OS installer, stay readyToInstall so
+      // cancelling UAC/PackageInstaller never wedges the UI in installing.
+      expect(installed.status, AppUpdateStatus.readyToInstall);
       expect(takeoverReleased, isTrue);
       expect(adapter.windowsInstallCalls, 1);
     });
@@ -592,7 +594,7 @@ void main() {
 
       adapter.canInstall = true;
       final launched = await svc.installUpdate();
-      expect(launched.status, AppUpdateStatus.installing);
+      expect(launched.status, AppUpdateStatus.readyToInstall);
       expect(adapter.androidInstallCalls, 1);
     });
   });

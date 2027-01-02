@@ -258,24 +258,43 @@ class _RealSubscriptionsScreenState extends State<RealSubscriptionsScreen> {
     BuildContext context,
     SubscriptionProfile profile,
   ) async {
-    await showDialog<void>(
+    final name = profileDisplayName(profile);
+    await showMeridianModal<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除订阅'),
-        content: Text('确定删除「${profile.name}」？（已创建的备份快照仍保留在本地）'),
-        actions: [
-          MeridianButton(label: '取消', compact: true, onPressed: () => Navigator.of(ctx).pop()),
-          MeridianButton(
-            label: '删除',
-            danger: true,
-            compact: true,
-            onPressed: () async {
-              await pm.deleteProfile(profile.id);
-              if (ctx.mounted) Navigator.of(ctx).pop();
-              _flash('已删除「${profile.name}」');
-            },
-          ),
-        ],
+      maxWidth: 420,
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('删除订阅', style: Theme.of(ctx).textTheme.titleLarge),
+            const SizedBox(height: 10),
+            Text('确定删除「$name」？（已创建的备份快照仍保留在本地）'),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                MeridianButton(
+                  label: '取消',
+                  compact: true,
+                  onPressed: () => Navigator.of(ctx).pop(),
+                ),
+                MeridianButton(
+                  label: '删除',
+                  danger: true,
+                  compact: true,
+                  onPressed: () async {
+                    await pm.deleteProfile(profile.id);
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    _flash('已删除「$name」');
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

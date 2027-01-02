@@ -1,9 +1,11 @@
-; Meridian V1.0.1 — Windows x64 Inno Setup Installer Script
+; Meridian V1.5.0 — Windows x64 Inno Setup Installer Script
 ; Developer: TheWYJ
 ; License: GPL-3.0 (preserves all upstream notices and corresponding-source links)
 
 #define MyAppName "Meridian"
-#define MyAppVersion "1.0.1"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.5.0"
+#endif
 #define MyAppPublisher "TheWYJ"
 #define MyAppURL "https://github.com/WYJ0904/sub.thewyj.uk"
 #define MyAppExeName "Meridian.exe"
@@ -40,9 +42,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+AppMutex=Local\sub.thewyj.uk.meridian.SingleInstance
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.0.1.0
+VersionInfoVersion=1.5.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Installer
 VersionInfoProductName={#MyAppName}
@@ -68,20 +71,20 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 
 [Registry]
 ; Optional per-user autostart (never touches Clash Party or system proxy settings)
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Meridian"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Meridian"; ValueData: """{app}\{#MyAppExeName}"" --autostart"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
 ; Scoped Windows Firewall compatibility for Meridian LAN Sync (admin installs only).
 ; Strictly limited to Meridian.exe + Private/Domain profiles + LocalSubnet (never global/public-any).
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (TCP LocalSubnet)"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (UDP LocalSubnet)"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (TCP LocalSubnet)"" program=""{app}\{#MyAppExeName}"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (UDP LocalSubnet)"" program=""{app}\{#MyAppExeName}"""; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Meridian LAN Sync (TCP LocalSubnet)"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=private,domain remoteip=localsubnet protocol=tcp"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Meridian LAN Sync (UDP LocalSubnet)"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=private,domain remoteip=localsubnet protocol=udp"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Meridian LAN Sync (UDP LocalSubnet)"" dir=in action=allow program=""{app}\{#MyAppExeName}"" enable=yes profile=private,domain remoteip=localsubnet protocol=udp localport=47913"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (TCP LocalSubnet)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelMeridianLanTcpRule"; Check: IsAdminInstallMode
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (UDP LocalSubnet)"""; Flags: runhidden waituntilterminated; RunOnceId: "DelMeridianLanUdpRule"; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (TCP LocalSubnet)"" program=""{app}\{#MyAppExeName}"""; Flags: runhidden waituntilterminated; RunOnceId: "DelMeridianLanTcpRule"; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Meridian LAN Sync (UDP LocalSubnet)"" program=""{app}\{#MyAppExeName}"""; Flags: runhidden waituntilterminated; RunOnceId: "DelMeridianLanUdpRule"; Check: IsAdminInstallMode
 
 [UninstallDelete]
 ; Never delete user config/subscriptions in %APPDATA%\Meridian automatically on upgrade/uninstall.
@@ -96,15 +99,35 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
+  RunValue: String;
+  AppExePath: String;
+  PromptText: String;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
+    // Remove HKCU Run entry even if the user enabled autostart in-app without
+    // selecting the installer's autostart task during setup.
+    AppExePath := LowerCase(ExpandConstant('{app}\{#MyAppExeName}'));
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Meridian', RunValue) then
+    begin
+      if Pos(AppExePath, LowerCase(RunValue)) > 0 then
+      begin
+        RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Meridian');
+      end;
+    end;
+
     DataDir := ExpandConstant('{userappdata}\Meridian');
     if DirExists(DataDir) then
     begin
       if not UninstallSilent then
       begin
-        if MsgBox('是否同时删除 Meridian 的本地配置与订阅缓存？' + #13#10 + DataDir + #13#10#13#10 + '（选择"否"可保留配置以便日后重装或升级；不会影响其他代理客户端）', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        PromptText := '是否同时删除 Meridian 的本地配置与订阅缓存？' + #13#10 + DataDir;
+        if IsAdminInstallMode then
+        begin
+          PromptText := PromptText + #13#10 + '（当前以管理员模式卸载，以上路径属于当前执行卸载的账户配置文件）';
+        end;
+        PromptText := PromptText + #13#10#13#10 + '（选择"否"可保留配置以便日后重装或升级；不会影响其他代理客户端）';
+        if MsgBox(PromptText, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         begin
           DelTree(DataDir, True, True, True);
         end;

@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/app_update_prompt.dart';
-import '../widgets/context_help.dart';
 import '../models/app_state.dart';
 import '../models/mock_data.dart';
 import '../theme/meridian_theme.dart';
@@ -49,7 +48,6 @@ class MoreScreen extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           key: ValueKey('more-${tab?.name ?? actionId}'),
-          hoverColor: Colors.transparent,
           borderRadius: BorderRadius.circular(6),
           onTap: tab == null ? onAction : () => navigate(tab),
           child: Padding(
@@ -62,12 +60,16 @@ class MoreScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      HelpLabel(
-                        label,
-                        tab == NavTab.overrides ? detail : '',
-                        style: body,
-                      ),
-                      if (hasCount) Text(detail, style: subtitle),
+                      Text(label, style: body),
+                      if (detail.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          detail,
+                          style: subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -238,7 +240,7 @@ class MoreScreen extends StatelessWidget {
               row(
                 Icons.refresh,
                 '检查更新',
-                '',
+                '检查 GitHub 发布并校验签名清单',
                 null,
                 actionId: 'check-update',
                 onAction: () => AppUpdateHost.check(context),

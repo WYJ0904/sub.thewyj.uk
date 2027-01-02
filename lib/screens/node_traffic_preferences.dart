@@ -247,10 +247,13 @@ class _DefaultModePreferenceState extends State<_DefaultModePreference> {
                   mode.apiValue: label(mode),
               },
             ),
-            InkWell(
-              key: const ValueKey('mode-origin'),
-              borderRadius: BorderRadius.circular(6),
-              onTap: () => setState(() => open = !open),
+            Semantics(
+              button: true,
+              expanded: open,
+              child: InkWell(
+                key: const ValueKey('mode-origin'),
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => setState(() => open = !open),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(32, 6, 10, 8),
                 child: Row(
@@ -290,6 +293,7 @@ class _DefaultModePreferenceState extends State<_DefaultModePreference> {
                   ],
                 ),
               ),
+            ),
             ),
             MeridianReveal(
               open: open,
