@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_update_service.dart';
 import '../core/app_version.dart';
 import '../core/core_session_controller.dart';
+import '../core/log_redactor.dart';
 import '../core/mihomo_backend.dart';
 import '../core/mihomo_models.dart';
 import '../core/profile_manager.dart';
@@ -106,6 +107,23 @@ class PrototypeState extends ChangeNotifier {
           if (cs.backend.isRunning) {
             await cs.stopCore(reprobeDirectAfterStop: false);
           }
+        },
+        afterWindowsInstallerLaunched: () async {
+          final cs = coreSession;
+          if (Platform.isWindows && cs != null) {
+            // Release SingleInstance mutex and binary handles so Inno Setup
+            // can overwrite Meridian.exe / data/app.so cleanly.
+            await cs.desktopBridge.quitApplication();
+          }
+        },
+        onDiagnosticLog: (level, message) {
+          coreSession?.logStore.append(
+            CoreLogEntry(
+              at: DateTime.now(),
+              level: level,
+              message: LogRedactor.redact(message),
+            ),
+          );
         },
       );
       unawaited(appUpdateService!.checkOnColdStart());

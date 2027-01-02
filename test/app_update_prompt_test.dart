@@ -1,13 +1,18 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:thewyj_ui_prototype/core/app_update_models.dart';
 import 'package:thewyj_ui_prototype/core/app_update_service.dart';
+import 'package:thewyj_ui_prototype/core/mihomo_models.dart';
 import 'package:thewyj_ui_prototype/models/app_state.dart';
 import 'package:thewyj_ui_prototype/screens/more_screen.dart';
 import 'package:thewyj_ui_prototype/task13/bridge.dart';
+import 'package:thewyj_ui_prototype/theme/meridian_theme.dart';
 import 'package:thewyj_ui_prototype/widgets/app_update_prompt.dart';
+import 'package:thewyj_ui_prototype/widgets/home_controls.dart';
 
 const current = SemanticAppVersion(
   major: 1,
@@ -169,12 +174,15 @@ void main() {
     await tap(t, '重试');
     expect(api.retries, 1);
     api.state = api.state.copyWith(
-      errorMessage: '下载中断',
+      errorMessage: 'TimeoutException after 0:00:20.000000: Future not completed',
       errorCode: AppUpdateErrorCode.networkError,
     );
     api.emit(AppUpdateStatus.failed);
     await t.pumpAndSettle();
-    expect(find.text('下载中断'), findsOneWidget);
+    expect(find.text('更新失败'), findsOneWidget);
+    expect(find.textContaining('TimeoutException'), findsNothing);
+    expect(find.textContaining('Future not completed'), findsNothing);
+    expect(find.text('关闭'), findsOneWidget);
     await tap(t, '重试');
     expect(api.retries, 2);
     api.emit(AppUpdateStatus.verifying);
@@ -254,4 +262,133 @@ void main() {
       await tap(t, '关闭');
     },
   );
+  testWidgets(
+    'check failure is concise, cancel closes modal immediately, and recheck works',
+    (t) async {
+      api.emit(AppUpdateStatus.idle);
+      await mount(t);
+      await tap(t, '检查更新');
+      expect(api.checks, 1);
+      expect(find.text('正在检查更新'), findsOneWidget);
+      await tap(t, '取消');
+      expect(api.cancels, 1);
+      expect(find.text('正在检查更新'), findsNothing);
+
+      // Immediately re-check and verify concise failure copy without raw exceptions.
+      await tap(t, '检查更新');
+      expect(api.checks, 2);
+      api.state = api.state.copyWith(
+        manifestVerified: false,
+        errorCode: AppUpdateErrorCode.networkError,
+        errorMessage: 'TimeoutException after 0:00:20.000000: Future not completed',
+      );
+      api.emit(AppUpdateStatus.failed);
+      await t.pumpAndSettle();
+      expect(find.text('检查更新失败'), findsOneWidget);
+      expect(find.textContaining('TimeoutException'), findsNothing);
+      expect(find.text('关闭'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+      await tap(t, '关闭');
+    },
+  );
+  testWidgets('RouteModeControl centers labels vertically and horizontally', (
+    t,
+  ) async {
+    for (final scale in [1.0, 1.6]) {
+      await t.pumpWidget(
+        MaterialApp(
+          theme: buildMeridianTheme(MeridianColors.light),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 360,
+                  child: RouteModeControl(
+                    value: MihomoMode.rule,
+                    onChange: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final box = t.getRect(find.byType(RouteModeControl));
+      for (final mode in MihomoMode.values) {
+        final labelRect = t.getRect(find.text(mode.label));
+        expect(
+          (labelRect.center.dy - box.center.dy).abs(),
+          lessThanOrEqualTo(2.0),
+          reason: '${mode.label} should be vertically centered at scale=$scale',
+        );
+      }
+      expect(box.height, greaterThanOrEqualTo(46));
+    }
+  });
+  test('cancelled check isolates late result and emits diagnostic log', () async {
+    final logs = <String>[];
+    final pendingResponse = Completer<http.StreamedResponse>();
+    final svc = AppUpdateService(
+      currentVersion: current,
+      platformAdapter: _WinAdapter(),
+      httpClientFactory: () => _DelayedClient(pendingResponse.future),
+      onDiagnosticLog: (level, msg) => logs.add('$level:$msg'),
+    );
+    final first = svc.checkForUpdates(manual: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(svc.state.status, AppUpdateStatus.checking);
+    svc.cancel();
+    expect(svc.state.status, AppUpdateStatus.cancelled);
+
+    // Late error from cancelled request must NOT overwrite state.
+    pendingResponse.completeError(
+      TimeoutException('Future not completed', const Duration(seconds: 20)),
+    );
+    await first;
+    expect(svc.state.status, AppUpdateStatus.cancelled);
+    expect(logs.any((l) => l.contains('cancelled')), isTrue);
+    svc.dispose();
+  });
+}
+
+class _WinAdapter implements UpdatePlatformAdapter {
+  @override
+  Future<UpdatePlatformInfo> detectPlatform() async => const UpdatePlatformInfo(
+    platform: 'windows',
+    arch: 'x64',
+    variant: 'installer',
+  );
+  @override
+  Future<bool> canInstallPackages() async => true;
+  @override
+  Future<({AppUpdateErrorCode errorCode, String message, bool ok})>
+  launchAndroidInstaller(String apkPath) async =>
+      (ok: false, errorCode: AppUpdateErrorCode.unsupportedPlatform, message: '');
+  @override
+  Future<({AppUpdateErrorCode errorCode, String message, bool ok})>
+  launchWindowsInstaller(String installerPath) async =>
+      (ok: true, errorCode: AppUpdateErrorCode.none, message: '');
+  @override
+  Future<void> openInstallPermissionSettings() async {}
+  @override
+  Future<Directory> stagingDirectory() async => Directory.systemTemp;
+  @override
+  Future<({AppUpdateErrorCode errorCode, String message, bool ok})>
+  verifyAndroidApk({
+    required String apkPath,
+    required String expectedArch,
+    required String expectedCertSha256,
+    required String expectedPackageName,
+    required int minVersionCode,
+  }) async =>
+      (ok: false, errorCode: AppUpdateErrorCode.unsupportedPlatform, message: '');
+}
+
+class _DelayedClient extends http.BaseClient {
+  _DelayedClient(this._future);
+  final Future<http.StreamedResponse> _future;
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _future;
 }

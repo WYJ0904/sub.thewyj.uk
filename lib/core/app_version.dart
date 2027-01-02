@@ -4,13 +4,13 @@ import 'app_update_models.dart';
 ///
 /// Must stay synchronized with `pubspec.yaml`, `windows/runner/Runner.rc`,
 /// and `windows/packaging/meridian_setup.iss`.
-const String kMeridianVersionName = '1.5.1';
-const int kMeridianBuildNumber = 20501;
+const String kMeridianVersionName = '1.5.2';
+const int kMeridianBuildNumber = 20502;
 const String kMeridianVersion = '$kMeridianVersionName+$kMeridianBuildNumber';
 
 const SemanticAppVersion kMeridianSemanticVersion = SemanticAppVersion(
   major: 1,
   minor: 5,
-  patch: 0,
+  patch: 2,
   buildNumber: kMeridianBuildNumber,
 );

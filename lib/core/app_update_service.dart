@@ -358,6 +358,7 @@ class AppUpdateService extends ChangeNotifier {
     http.Client Function()? httpClientFactory,
     this.beforeInstallReleaseTakeover,
     this.afterWindowsInstallerLaunched,
+    this.onDiagnosticLog,
     DateTime Function()? clock,
   })  : _adapter = platformAdapter ?? DefaultUpdatePlatformAdapter(),
         _httpClientFactory = httpClientFactory ?? http.Client.new,
@@ -379,6 +380,7 @@ class AppUpdateService extends ChangeNotifier {
   final http.Client Function() _httpClientFactory;
   final Future<void> Function()? beforeInstallReleaseTakeover;
   final Future<void> Function()? afterWindowsInstallerLaunched;
+  final void Function(String level, String message)? onDiagnosticLog;
   final DateTime Function() _clock;
 
   final Ed25519 _ed25519 = Ed25519();
@@ -390,9 +392,17 @@ class AppUpdateService extends ChangeNotifier {
   SignedReleaseManifest? _verifiedManifest;
   http.Client? _activeClient;
   _ActiveUpdateOp _activeOp = _ActiveUpdateOp.none;
+  int _requestGen = 0;
   bool _cancelRequested = false;
   bool _coldStartChecked = false;
   bool _disposed = false;
+
+  /// Records a sanitized diagnostic event into the host log store without
+  /// exposing raw technical details in user-facing modal copy.
+  void recordDiagnostic(String level, String message) {
+    final safe = LogRedactor.sanitizeError(message);
+    onDiagnosticLog?.call(level, '[Updater] $safe');
+  }
 
   /// Fire-and-forget cold-start update check. Never throws and never blocks
   /// startup or proxy operations.
@@ -412,6 +422,7 @@ class AppUpdateService extends ChangeNotifier {
   Future<AppUpdateState> checkForUpdates({bool manual = true}) async {
     if (_disposed) return _state;
     if (_activeOp != _ActiveUpdateOp.none) return _state;
+    final gen = ++_requestGen;
     _activeOp = _ActiveUpdateOp.checking;
 
     _cancelRequested = false;
@@ -419,12 +430,14 @@ class AppUpdateService extends ChangeNotifier {
     try {
       info = await _adapter.detectPlatform();
     } catch (e) {
+      if (gen != _requestGen || _cancelRequested) return _state;
       _activeOp = _ActiveUpdateOp.none;
       return _fail(
         AppUpdateErrorCode.unsupportedPlatform,
         '检测平台信息失败：${LogRedactor.sanitizeError(e)}',
       );
     }
+    if (gen != _requestGen || _cancelRequested) return _state;
     _platformInfo = info;
     if (info.platform == 'unsupported') {
       _activeOp = _ActiveUpdateOp.none;
@@ -465,8 +478,9 @@ class AppUpdateService extends ChangeNotifier {
         initialUri: config.latestReleaseApiUri,
         maxBytes: 2 * 1024 * 1024,
         accept: 'application/vnd.github+json',
+        gen: gen,
       );
-      if (_cancelRequested) return _markCancelled();
+      if (gen != _requestGen || _cancelRequested) return _state;
 
       final decoded = jsonDecode(utf8.decode(releaseBytes));
       if (decoded is! Map<String, dynamic>) {
@@ -547,19 +561,23 @@ class AppUpdateService extends ChangeNotifier {
         client: client,
         initialUri: manifestUri,
         maxBytes: config.maxManifestBytes,
+        gen: gen,
       );
+      if (gen != _requestGen || _cancelRequested) return _state;
       final sigBytes = await _getBytesWithSafeRedirects(
         client: client,
         initialUri: sigUri,
         maxBytes: 64 * 1024,
+        gen: gen,
       );
-      if (_cancelRequested) return _markCancelled();
+      if (gen != _requestGen || _cancelRequested) return _state;
 
       final verification = await _verifySignedManifest(
         manifestBytes: manifestBytes,
         signatureBytes: sigBytes,
         expectedTag: tag,
       );
+      if (gen != _requestGen || _cancelRequested) return _state;
       if (!verification.ok || verification.manifest == null) {
         return _fail(
           verification.errorCode,
@@ -656,23 +674,26 @@ class AppUpdateService extends ChangeNotifier {
       );
       return _state;
     } on _UpdateCancelledException {
+      if (gen != _requestGen) return _state;
       return _markCancelled();
     } on _UpdateHttpException catch (e) {
-      if (_cancelRequested) return _markCancelled();
+      if (gen != _requestGen || _cancelRequested) return _state;
       return _fail(
         e.code,
         e.message,
         recoveryHint: manual ? '请检查网络后点击重试。' : '',
       );
     } catch (e) {
-      if (_cancelRequested) return _markCancelled();
+      if (gen != _requestGen || _cancelRequested) return _state;
       return _fail(
         AppUpdateErrorCode.networkError,
         '检查更新失败：${LogRedactor.sanitizeError(e)}',
         recoveryHint: manual ? '请检查网络连接后重试；此错误不影响当前代理使用。' : '',
       );
     } finally {
-      _activeOp = _ActiveUpdateOp.none;
+      if (gen == _requestGen) {
+        _activeOp = _ActiveUpdateOp.none;
+      }
       if (identical(_activeClient, client)) _activeClient = null;
       client.close();
     }
@@ -706,6 +727,7 @@ class AppUpdateService extends ChangeNotifier {
       );
     }
 
+    final gen = ++_requestGen;
     _activeOp = _ActiveUpdateOp.downloading;
     _cancelRequested = false;
     Directory dir;
@@ -713,12 +735,14 @@ class AppUpdateService extends ChangeNotifier {
       dir = await _adapter.stagingDirectory();
       await _pruneOldStagingFiles(dir, keepName: asset.name);
     } catch (e) {
+      if (gen != _requestGen || _cancelRequested) return _state;
       _activeOp = _ActiveUpdateOp.none;
       return _fail(
         AppUpdateErrorCode.unsupportedPlatform,
         '创建更新暂存目录失败：${LogRedactor.sanitizeError(e)}',
       );
     }
+    if (gen != _requestGen || _cancelRequested) return _state;
     final finalFile = File('${dir.path}${Platform.pathSeparator}${asset.name}');
     final partFile = File('${finalFile.path}.part');
     final bakFile = File('${finalFile.path}.bak');
@@ -749,7 +773,9 @@ class AppUpdateService extends ChangeNotifier {
 
       await for (final chunk
           in response.stream.timeout(_chunkInactivityTimeout)) {
-        if (_cancelRequested) throw const _UpdateCancelledException();
+        if (gen != _requestGen || _cancelRequested) {
+          throw const _UpdateCancelledException();
+        }
         final now = _clock();
         if (now.isAfter(deadline)) {
           throw const _UpdateHttpException(
@@ -787,7 +813,9 @@ class AppUpdateService extends ChangeNotifier {
       sink = null;
       shaConverter.close();
 
-      if (_cancelRequested) throw const _UpdateCancelledException();
+      if (gen != _requestGen || _cancelRequested) {
+        throw const _UpdateCancelledException();
+      }
 
       if (received != asset.size) {
         await _safeDelete(partFile);
@@ -860,9 +888,9 @@ class AppUpdateService extends ChangeNotifier {
           expectedCertSha256: expectedCert,
           expectedArch: info.arch,
         );
-        if (_cancelRequested) {
+        if (gen != _requestGen || _cancelRequested) {
           await _safeDelete(finalFile);
-          return _markCancelled();
+          return gen == _requestGen ? _markCancelled() : _state;
         }
         if (!apkCheck.ok) {
           await _safeDelete(finalFile);
@@ -874,9 +902,9 @@ class AppUpdateService extends ChangeNotifier {
         }
       }
 
-      if (_cancelRequested) {
+      if (gen != _requestGen || _cancelRequested) {
         await _safeDelete(finalFile);
-        return _markCancelled();
+        return gen == _requestGen ? _markCancelled() : _state;
       }
 
       _updateState(
@@ -893,35 +921,47 @@ class AppUpdateService extends ChangeNotifier {
       await sink?.close();
       sink = null;
       await _safeDelete(partFile);
-      return _markCancelled();
+      return gen == _requestGen ? _markCancelled() : _state;
     } on _UpdateHttpException catch (e) {
       await sink?.close();
       sink = null;
       await _safeDelete(partFile);
-      if (_cancelRequested) return _markCancelled();
+      if (gen != _requestGen || _cancelRequested) return _state;
       return _fail(e.code, e.message, recoveryHint: '请点击重试重新下载。');
     } catch (e) {
       await sink?.close();
       sink = null;
       await _safeDelete(partFile);
-      if (_cancelRequested) return _markCancelled();
+      if (gen != _requestGen || _cancelRequested) return _state;
       return _fail(
         AppUpdateErrorCode.networkError,
         '下载更新失败：${LogRedactor.sanitizeError(e)}',
         recoveryHint: '请检查网络后点击重试。',
       );
     } finally {
-      _activeOp = _ActiveUpdateOp.none;
+      if (gen == _requestGen) {
+        _activeOp = _ActiveUpdateOp.none;
+      }
       await sink?.close();
       if (identical(_activeClient, client)) _activeClient = null;
       client.close();
     }
   }
 
-  /// Cancels an active update check or download and removes temporary `.part` files.
+  /// Cancels an active update check or download immediately, isolates any late
+  /// response from the cancelled request via generation bump, and lets the user
+  /// start a fresh check right away.
   void cancel() {
+    _requestGen++;
     _cancelRequested = true;
-    _activeClient?.close();
+    _activeOp = _ActiveUpdateOp.none;
+    final client = _activeClient;
+    _activeClient = null;
+    try {
+      client?.close();
+    } catch (_) {}
+    recordDiagnostic('info', 'update operation cancelled by user');
+    _markCancelled();
   }
 
   /// Retries checking or downloading from the last failure/cancellation state.
@@ -1032,6 +1072,10 @@ class AppUpdateService extends ChangeNotifier {
           : await adapter.launchWindowsInstaller(path);
 
       if (!launch.ok) {
+        recordDiagnostic(
+          'warning',
+          'installer launch failed code=${launch.errorCode.name} detail=${launch.message}',
+        );
         _updateState(
           _state.copyWith(
             status: AppUpdateStatus.failed,
@@ -1267,11 +1311,14 @@ class AppUpdateService extends ChangeNotifier {
     required Uri initialUri,
     required int maxBytes,
     String accept = '*/*',
+    int? gen,
   }) async {
     final res = await _sendWithSafeRedirects(client, initialUri, accept: accept);
     final builder = BytesBuilder(copy: false);
     await for (final chunk in res.stream.timeout(config.requestTimeout)) {
-      if (_cancelRequested) throw const _UpdateCancelledException();
+      if ((gen != null && gen != _requestGen) || _cancelRequested) {
+        throw const _UpdateCancelledException();
+      }
       if (builder.length + chunk.length > maxBytes) {
         throw const _UpdateHttpException(
           AppUpdateErrorCode.sizeMismatch,
@@ -1335,6 +1382,10 @@ class AppUpdateService extends ChangeNotifier {
     String message, {
     String recoveryHint = '',
   }) {
+    recordDiagnostic(
+      'warning',
+      'update failed code=${code.name} detail=$message',
+    );
     _updateState(
       _state.copyWith(
         status: AppUpdateStatus.failed,
@@ -1355,8 +1406,14 @@ class AppUpdateService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _requestGen++;
     _cancelRequested = true;
-    _activeClient?.close();
+    _activeOp = _ActiveUpdateOp.none;
+    final client = _activeClient;
+    _activeClient = null;
+    try {
+      client?.close();
+    } catch (_) {}
     super.dispose();
   }
 }

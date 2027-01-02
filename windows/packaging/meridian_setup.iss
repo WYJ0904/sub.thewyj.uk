@@ -4,7 +4,7 @@
 
 #define MyAppName "Meridian"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.1"
+  #define MyAppVersion "1.5.2"
 #endif
 #define MyAppPublisher "TheWYJ"
 #define MyAppURL "https://github.com/WYJ0904/sub.thewyj.uk"
@@ -44,8 +44,8 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 AppMutex=Local\sub.thewyj.uk.meridian.SingleInstance
 CloseApplications=yes
-RestartApplications=no
-VersionInfoVersion=1.5.1.0
+RestartApplications=yes
+VersionInfoVersion=1.5.2.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Installer
 VersionInfoProductName={#MyAppName}
@@ -91,6 +91,33 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 Type: files; Name: "{app}\*.log"
 
 [Code]
+function InitializeSetup(): Boolean;
+var
+  HklmInstallDir: String;
+begin
+  Result := True;
+  if (not IsAdminInstallMode) and (not WizardSilent) then
+  begin
+    if RegQueryStringValue(HKLM, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D6B5F2E-7C91-4B18-9F42-5E1A930C2026}_is1', 'InstallLocation', HklmInstallDir) then
+    begin
+      if DirExists(HklmInstallDir) then
+      begin
+        if MsgBox(
+          '检测到系统目录已存在管理员安装的 Meridian：' + #13#10 + HklmInstallDir + #13#10#13#10 +
+          '当前为普通用户安装模式，继续安装可能会写入其他目录并导致旧版快捷方式仍启动旧版本。' + #13#10 +
+          '建议点击“否”退出，并在安装向导中选择“为所有用户安装”（或右键以管理员身份运行）。' + #13#10#13#10 +
+          '仍要继续当前用户安装吗？',
+          mbConfirmation,
+          MB_YESNO or MB_DEFBUTTON2
+        ) <> IDYES then
+        begin
+          Result := False;
+        end;
+      end;
+    end;
+  end;
+end;
+
 function InitializeUninstall(): Boolean;
 begin
   Result := True;

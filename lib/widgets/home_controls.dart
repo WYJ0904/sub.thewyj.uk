@@ -120,6 +120,7 @@ class RouteModeControl extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 46),
           child: Stack(
+            alignment: Alignment.center,
             children: [
               Positioned.fill(
                 child: AnimatedAlign(
@@ -151,15 +152,25 @@ class RouteModeControl extends StatelessWidget {
                         child: InkWell(
                           onTap: onChange == null ? null : () => onChange!(m),
                           borderRadius: BorderRadius.circular(6),
-                          child: Center(
-                            child: Text(
-                              m.label,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: value == m
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: value == m ? c.ink : c.inkMuted,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 46),
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 8,
+                                ),
+                                child: Text(
+                                  m.label,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: value == m
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: value == m ? c.ink : c.inkMuted,
+                                  ),
+                                ),
                               ),
                             ),
                           ),

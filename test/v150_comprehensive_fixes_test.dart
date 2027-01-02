@@ -48,11 +48,12 @@ ReleaseManifestAsset _asset(String name, {String variant = 'installer'}) {
 
 void main() {
   group('Meridian V1.5.0 Version SSoT & TUN stack lock', () {
-    test('all version metadata matches 1.5.1+20501', () {
-      expect(kMeridianVersionName, '1.5.1');
-      expect(kMeridianBuildNumber, 20501);
-      expect(kMeridianVersion, '1.5.1+20501');
-      expect(meridianVersion, '1.5.1+20501');
+    test('all version metadata matches 1.5.2+20502', () {
+      expect(kMeridianVersionName, '1.5.2');
+      expect(kMeridianBuildNumber, 20502);
+      expect(kMeridianVersion, '1.5.2+20502');
+      expect(meridianVersion, '1.5.2+20502');
+      expect(kMeridianSemanticVersion.displayVersion, kMeridianVersion);
       expect(
         kMeridianSemanticVersion.compareTo(
           const SemanticAppVersion(major: 1, minor: 0, patch: 1, buildNumber: 20001),
@@ -61,23 +62,24 @@ void main() {
       );
       expect(
         kMeridianSemanticVersion.compareTo(
-          const SemanticAppVersion(major: 1, minor: 5, patch: 0, buildNumber: 20500),
+          const SemanticAppVersion(major: 1, minor: 5, patch: 1, buildNumber: 20501),
         ),
         greaterThan(0),
       );
 
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.5.1+20501'));
+      expect(pubspec, contains('version: 1.5.2+20502'));
 
       final iss = File('windows/packaging/meridian_setup.iss').readAsStringSync();
-      expect(iss, contains('#define MyAppVersion "1.5.1"'));
-      expect(iss, contains('VersionInfoVersion=1.5.1.0'));
+      expect(iss, contains('#define MyAppVersion "1.5.2"'));
+      expect(iss, contains('VersionInfoVersion=1.5.2.0'));
+      expect(iss, contains('RestartApplications=yes'));
       expect(iss, contains('runasoriginaluser'));
       expect(iss, contains('localport=47913'));
       expect(iss, contains('AppMutex=Local\\sub.thewyj.uk.meridian.SingleInstance'));
 
       final rc = File('windows/runner/Runner.rc').readAsStringSync();
-      expect(rc, contains('VERSION_AS_STRING "1.5.1"'));
+      expect(rc, contains('VERSION_AS_STRING "1.5.2"'));
     });
 
     test('mips TUN stack remains supported and default on Android', () {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_update_models.dart';
+import '../core/app_update_service.dart';
 import '../core/traffic_telemetry.dart' show formatBytes, formatRateBps;
 import '../models/app_state.dart';
 import '../task13/bridge.dart';
@@ -39,6 +40,7 @@ class _AppUpdateHostState extends State<AppUpdateHost> {
   // Guard async platform detection, staging and the pre-install recheck,
   // which can all precede the first status notification.
   final _action = ValueNotifier<_Action?>(null);
+  int _actionGen = 0;
   _Action? _failed;
 
   @override
@@ -87,7 +89,7 @@ class _AppUpdateHostState extends State<AppUpdateHost> {
             busy: _action.value,
             failed: _failed,
             run: _run,
-            cancel: api.cancel,
+            cancel: _cancelAndMaybeClose(ctx, api),
           ),
         ),
       );
@@ -96,9 +98,24 @@ class _AppUpdateHostState extends State<AppUpdateHost> {
     }
   }
 
+  VoidCallback _cancelAndMaybeClose(BuildContext modalCtx, AppUpdateService api) {
+    return () {
+      final wasChecking =
+          api.state.isChecking || _action.value == _Action.check;
+      _actionGen++;
+      _action.value = null;
+      _failed = null;
+      api.cancel();
+      if (wasChecking && modalCtx.mounted) {
+        Navigator.of(modalCtx).pop();
+      }
+    };
+  }
+
   Future<void> _run(_Action action) async {
     if (_action.value != null) return;
     final api = service!;
+    final gen = ++_actionGen;
     _failed = null;
     _action.value = action;
     try {
@@ -114,11 +131,18 @@ class _AppUpdateHostState extends State<AppUpdateHost> {
         case _Action.install:
           await api.installUpdate();
       }
-    } catch (_) {
-      // Do not surface raw platform exceptions, paths or network credentials.
-      _failed = action;
+    } catch (e) {
+      if (gen == _actionGen) {
+        // Record redacted technical detail in diagnostic logs instead of
+        // dumping raw platform exceptions onto the user-facing modal.
+        api.recordDiagnostic(
+          'warning',
+          'modal action=${action.name} failed: $e',
+        );
+        _failed = action;
+      }
     } finally {
-      if (mounted) _action.value = null;
+      if (mounted && gen == _actionGen) _action.value = null;
     }
   }
 
@@ -162,8 +186,18 @@ class _UpdatePanel extends StatelessWidget {
     final checking = busy == _Action.check && !s.isChecking;
     final status = checking ? AppUpdateStatus.checking : s.status;
     final installing = busy == _Action.install && s.canInstall;
+    final isCheckFailure =
+        failed == _Action.check ||
+        (failed == null &&
+            status == AppUpdateStatus.failed &&
+            !portable &&
+            !s.manifestVerified);
     final title = installing
         ? t('正在复核安装包', 'Rechecking package')
+        : failed != null
+        ? (isCheckFailure
+              ? t('检查更新失败', 'Check failed')
+              : t('更新失败', 'Update failed'))
         : switch (status) {
             AppUpdateStatus.idle ||
             AppUpdateStatus.checking => t('正在检查更新', 'Checking for updates'),
@@ -184,6 +218,8 @@ class _UpdatePanel extends StatelessWidget {
             AppUpdateStatus.failed =>
               portable
                   ? t('手动更新便携版', 'Update manually')
+                  : isCheckFailure
+                  ? t('检查更新失败', 'Check failed')
                   : t('更新失败', 'Update failed'),
           };
     void close() => Navigator.of(context).pop();
@@ -204,7 +240,7 @@ class _UpdatePanel extends StatelessWidget {
       if (failed != null) ...[
         button(t('关闭', 'Close'), close),
         action(t('重试', 'Retry'), failed!),
-      ] else if (s.canCancel)
+      ] else if (s.canCancel || checking)
         button(t('取消', 'Cancel'), cancel)
       else if (status == AppUpdateStatus.available) ...[
         button(t('稍后更新', 'Later'), close),
@@ -220,8 +256,6 @@ class _UpdatePanel extends StatelessWidget {
               : t('立即安装', 'Install now'),
           _Action.install,
         ),
-      ] else if (checking) ...[
-        button(t('关闭', 'Close'), close),
       ] else ...[
         button(t('关闭', 'Close'), close),
         if (s.canRetry && !portable) action(t('重试', 'Retry'), _Action.retry),
@@ -289,24 +323,24 @@ class _UpdatePanel extends StatelessWidget {
                       style: muted,
                     ),
                   ],
-                  if (failed != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      t('系统操作失败，请重试。', 'System operation failed. Try again.'),
-                      style: muted.copyWith(color: colors.danger),
-                    ),
-                  ] else if (!checking &&
-                      (status == AppUpdateStatus.failed ||
-                          status == AppUpdateStatus.permissionRequired)) ...[
+                  if (!checking &&
+                      failed == null &&
+                      status == AppUpdateStatus.permissionRequired) ...[
                     const SizedBox(height: 12),
                     Text(
                       english ? _reason(s.errorCode) : s.errorMessage,
-                      style: muted.copyWith(
-                        color: portable ? colors.ink : colors.danger,
-                      ),
+                      style: muted.copyWith(color: colors.danger),
                     ),
-                    if (portable)
-                      SelectableText(s.downloadedFilePath, style: muted),
+                  ] else if (!checking &&
+                      failed == null &&
+                      status == AppUpdateStatus.failed &&
+                      portable) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      english ? _reason(s.errorCode) : s.errorMessage,
+                      style: muted.copyWith(color: colors.ink),
+                    ),
+                    SelectableText(s.downloadedFilePath, style: muted),
                   ],
                   if (details && s.releaseNotes.trim().isNotEmpty) ...[
                     const SizedBox(height: 12),
