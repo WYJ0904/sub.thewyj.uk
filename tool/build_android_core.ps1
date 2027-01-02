@@ -93,10 +93,11 @@ if (-not $PatchOnly) {
   try {
     & $gomobileExe bind `
       "-target=$goTargets" `
-      -androidapi=24 `
-      -tags=with_gvisor `
+      '-javapkg=com.follow.clash.core' `
+      '-androidapi=24' `
+      '-tags=with_gvisor' `
       '-ldflags=-s -w' `
-      -trimpath `
+      '-trimpath' `
       -o $aarPath `
       ./mobile
     if ($LASTEXITCODE -ne 0) {

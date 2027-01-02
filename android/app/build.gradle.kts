@@ -26,8 +26,10 @@ val hasReleaseSigning = !releaseStorePath.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank() &&
     file(releaseStorePath).exists()
 
-val requireReleaseSigning = project.findProperty("requireReleaseSigning")
-    ?.toString()
+val requireReleaseSigning = (
+    project.findProperty("requireReleaseSigning")?.toString()
+        ?: System.getenv("ORG_GRADLE_PROJECT_requireReleaseSigning")
+)
     ?.equals("true", ignoreCase = true) == true
 if (requireReleaseSigning && !hasReleaseSigning) {
     throw GradleException(
@@ -35,7 +37,11 @@ if (requireReleaseSigning && !hasReleaseSigning) {
     )
 }
 
-val configuredTargetAbi = project.findProperty("targetAbi")?.toString()?.trim().orEmpty()
+val configuredTargetAbi = (
+    project.findProperty("targetAbi")?.toString()
+        ?: System.getenv("MERIDIAN_TARGET_ABI")
+        ?: System.getenv("ORG_GRADLE_PROJECT_targetAbi")
+)?.trim().orEmpty()
 val expectedCoreAbis: List<String> = if (configuredTargetAbi.isNotEmpty()) {
     listOf(configuredTargetAbi)
 } else {
@@ -77,6 +83,18 @@ android {
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
+            }
+        }
+    }
+
+    if (configuredTargetAbi.isNotEmpty()) {
+        packaging {
+            jniLibs {
+                val otherAbis = listOf("arm64-v8a", "x86_64", "armeabi-v7a", "x86")
+                    .filter { it != configuredTargetAbi }
+                for (other in otherAbis) {
+                    excludes += "lib/$other/**"
+                }
             }
         }
     }
