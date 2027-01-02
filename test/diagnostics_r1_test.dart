@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:thewyj_ui_prototype/models/mock_data.dart';
+import 'package:thewyj_ui_prototype/models/ui_preferences.dart';
 import 'package:thewyj_ui_prototype/core/log_redactor.dart'
     show ConfigRollbackStatus;
 import 'package:thewyj_ui_prototype/screens/real_logs_screen.dart';
@@ -17,6 +18,7 @@ void main() {
       'Diagnostics / categories, live counters, disclosure, export $compact',
       (t) async {
         final state = ReviewState(ReviewBackend(), reviewTab: NavTab.logs);
+        state.setUiMode(UiMode.pro);
         final core = state.coreSession!;
         core.setMaskIp(true);
         final dir = Directory(core.isolatedConfig.homeDir);
@@ -49,6 +51,15 @@ void main() {
           ),
         );
         await t.pumpAndSettle();
+        // Clear any synthetic startup updater HTTP 400 warning emitted during
+        // initial pump by TestWidgetsFlutterBinding before asserting empty state.
+        if (core.logStore.entries.isNotEmpty &&
+            core.logStore.entries.every(
+              (e) => e.message.contains('[Updater]'),
+            )) {
+          core.logStore.clear();
+          await t.pumpAndSettle();
+        }
         expect(find.text('暂无诊断数据'), findsOneWidget);
         appendSample(state, 'info', 'sample log', 45);
         await t.pump(const Duration(seconds: 1));

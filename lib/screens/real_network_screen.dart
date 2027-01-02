@@ -11,11 +11,13 @@ import '../core/profile_manager.dart' show ConfigVersionToken;
 import '../core/log_redactor.dart' show ConfigRollbackStatus;
 import 'config_write_contract.dart';
 import '../core/core_session_controller.dart';
+import '../core/ui_terminology.dart';
 import '../core/network_dns_models.dart';
 import '../core/yaml_config_engine.dart' show validateMihomoYaml;
 import '../core/windows_system_proxy.dart';
 import '../core/windows_tun_manager.dart';
 import '../models/app_state.dart';
+import '../models/ui_preferences.dart' show UiMode;
 import '../theme/meridian_theme.dart';
 import '../widgets/network_dns_tabs.dart';
 import '../widgets/home_controls.dart';
@@ -535,13 +537,14 @@ class _RealNetworkScreenState extends State<RealNetworkScreen>
   Widget build(BuildContext context) {
     final wide = widget.isDesktopLayout;
     final padH = wide ? 32.0 : 16.0;
+    final simple = widget.state.isSimpleMode;
     final changes = _savedConfig.diffApplyMode(_draftConfig);
     final needsRestart = changes.any(
       (x) => x.applyMode == ConfigApplyMode.restartRequired,
     );
 
     return ListenableBuilder(
-      listenable: core,
+      listenable: Listenable.merge([core, widget.state]),
       builder: (context, _) {
         final snap = core.backendState;
         if (snap.contractVersion != 1) {
@@ -552,65 +555,80 @@ class _RealNetworkScreenState extends State<RealNetworkScreen>
           key: const PageStorageKey('network-settings'),
           padding: EdgeInsets.fromLTRB(padH, wide ? 20 : 8, padH, 28),
           children: [
-            _networkHeader(context, snap, changes.length, needsRestart),
-            const SizedBox(height: 16),
-            _networkTabs(context),
-            const SizedBox(height: 14),
-            MeridianPanelMotion(
-              view: _tab,
-              child: KeyedSubtree(
-                key: ValueKey(_tab),
-                child: switch (_tab) {
-                  _NetworkTab.access => _access(context, snap),
-                  _NetworkTab.dns => _dnsSettings(context, snap),
-                  _NetworkTab.network => _networkSettings(context),
-                  _NetworkTab.controller => _controllerSettings(context),
-                  _NetworkTab.yaml =>
-                    _readingConfig
-                        ? const LinearProgressIndicator(minHeight: 2)
-                        : _configFailed ||
-                              _configProfileId !=
-                                  widget.state.profileManager?.activeProfile?.id
-                        ? Column(
-                            children: [
-                              _notice(
-                                MeridianColors.of(context),
-                                _configFailed && !_redacted.available
-                                    ? _redacted.issue
-                                    : '配置无法读取或订阅已切换。',
-                              ),
-                              _action('重新读取', _loadActiveYamlConfig),
-                            ],
-                          )
-                        : YamlSyncTab(
-                            yamlController: _maskYamlSecrets
-                                ? _redacted
-                                : _yamlCtrl,
-                            changes: changes,
-                            unknownKeys: _draftConfig.unknownTopLevelKeys,
-                            maskSecrets: _maskYamlSecrets,
-                            onToggleMaskSecrets: _toggleYaml,
-                            coreValidationResult: _coreValidationMsg,
-                            onValidateWithCore: _validateDraftWithCore,
-                            onParseYamlToForm: _parseYamlToForm,
-                            onApply: _applyDraft,
-                            onRollback: () => _applyDraft(rollback: true),
-                            canRollback: _rollbackYaml.isNotEmpty,
-                            template: _template,
-                            checking: _checking,
-                            applying: _applying,
-                            unsynced: _hasUnsynced,
-                            dirty:
-                                changes.isNotEmpty || _draftYaml != _savedYaml,
-                          ),
-                  _NetworkTab.diagnostics => DnsDiagnosticsTab(
-                    template: _template,
-                    core: core,
-                    config: _draftConfig,
-                  ),
-                },
-              ),
+            _networkHeader(
+              context,
+              snap,
+              simple ? 0 : changes.length,
+              needsRestart,
             ),
+            if (simple) ...[
+              const SizedBox(height: 12),
+              _simpleNetworkOverview(context, snap),
+            ] else ...[
+              const SizedBox(height: 16),
+              _networkTabs(context),
+              const SizedBox(height: 14),
+              MeridianPanelMotion(
+                view: _tab,
+                child: KeyedSubtree(
+                  key: ValueKey(_tab),
+                  child: switch (_tab) {
+                    _NetworkTab.access => _access(context, snap),
+                    _NetworkTab.dns => _dnsSettings(context, snap),
+                    _NetworkTab.network => _networkSettings(context),
+                    _NetworkTab.controller => _controllerSettings(context),
+                    _NetworkTab.yaml =>
+                      _readingConfig
+                          ? const LinearProgressIndicator(minHeight: 2)
+                          : _configFailed ||
+                                _configProfileId !=
+                                    widget
+                                        .state
+                                        .profileManager
+                                        ?.activeProfile
+                                        ?.id
+                          ? Column(
+                              children: [
+                                _notice(
+                                  MeridianColors.of(context),
+                                  _configFailed && !_redacted.available
+                                      ? _redacted.issue
+                                      : '配置无法读取或订阅已切换。',
+                                ),
+                                _action('重新读取', _loadActiveYamlConfig),
+                              ],
+                            )
+                          : YamlSyncTab(
+                              yamlController: _maskYamlSecrets
+                                  ? _redacted
+                                  : _yamlCtrl,
+                              changes: changes,
+                              unknownKeys: _draftConfig.unknownTopLevelKeys,
+                              maskSecrets: _maskYamlSecrets,
+                              onToggleMaskSecrets: _toggleYaml,
+                              coreValidationResult: _coreValidationMsg,
+                              onValidateWithCore: _validateDraftWithCore,
+                              onParseYamlToForm: _parseYamlToForm,
+                              onApply: _applyDraft,
+                              onRollback: () => _applyDraft(rollback: true),
+                              canRollback: _rollbackYaml.isNotEmpty,
+                              template: _template,
+                              checking: _checking,
+                              applying: _applying,
+                              unsynced: _hasUnsynced,
+                              dirty:
+                                  changes.isNotEmpty ||
+                                  _draftYaml != _savedYaml,
+                            ),
+                    _NetworkTab.diagnostics => DnsDiagnosticsTab(
+                      template: _template,
+                      core: core,
+                      config: _draftConfig,
+                    ),
+                  },
+                ),
+              ),
+            ],
           ],
         );
       },

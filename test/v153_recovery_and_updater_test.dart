@@ -142,15 +142,15 @@ rules:
     }
   });
 
-  group('V1.5.3 version consistency', () {
-    test('kMeridianSemanticVersion matches 1.5.3+20503', () {
-      expect(kMeridianVersionName, '1.5.3');
-      expect(kMeridianBuildNumber, 20503);
-      expect(kMeridianVersion, '1.5.3+20503');
-      expect(kMeridianSemanticVersion.major, 1);
-      expect(kMeridianSemanticVersion.minor, 5);
-      expect(kMeridianSemanticVersion.patch, 3);
-      expect(kMeridianSemanticVersion.buildNumber, 20503);
+  group('Meridian version consistency', () {
+    test('kMeridianSemanticVersion matches pubspec version metadata', () {
+      expect(kMeridianVersionName, '2.0.0');
+      expect(kMeridianBuildNumber, 20600);
+      expect(kMeridianVersion, '2.0.0+20600');
+      expect(kMeridianSemanticVersion.major, 2);
+      expect(kMeridianSemanticVersion.minor, 0);
+      expect(kMeridianSemanticVersion.patch, 0);
+      expect(kMeridianSemanticVersion.buildNumber, 20600);
     });
   });
 
@@ -405,9 +405,13 @@ rules:
       final pub = await kp.extractPublicKey();
       final installerBytes = utf8.encode('synthetic-verified-installer-payload');
       final installerSha = sha256.convert(installerBytes).toString();
-      const tag = 'v1.5.4';
-      const assetName = 'Meridian-1.5.4-windows-x64-setup.exe';
-      const dlUrl =
+      final nextPatch = kMeridianSemanticVersion.patch + 1;
+      final nextBuild = kMeridianSemanticVersion.buildNumber + 1;
+      final nextVer =
+          '${kMeridianSemanticVersion.major}.${kMeridianSemanticVersion.minor}.$nextPatch';
+      final tag = 'v$nextVer';
+      final assetName = 'Meridian-$nextVer-windows-x64-setup.exe';
+      final dlUrl =
           'https://github.com/WYJ0904/sub.thewyj.uk/releases/download/$tag/$assetName';
 
       final manifest = SignedReleaseManifest(
@@ -415,8 +419,8 @@ rules:
         product: 'Meridian',
         channel: 'stable',
         tag: tag,
-        version: '1.5.4',
-        buildNumber: 20504,
+        version: nextVer,
+        buildNumber: nextBuild,
         publishedAt: '2027-01-02T00:00:00Z',
         notes: 'Test release',
         assets: [

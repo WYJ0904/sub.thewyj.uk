@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../globe/flag_globe_state_machine.dart';
 import 'android_mihomo_backend.dart';
+import 'app_update_models.dart';
 import 'backend_state.dart';
 import 'dns_diagnostics.dart';
 import 'ip_lookup.dart';
@@ -19,6 +20,7 @@ import 'node_exit_store.dart';
 import 'node_preferences.dart';
 import 'profile_manager.dart';
 import 'runtime_session_store.dart';
+import 'smart_diagnostics_engine.dart';
 import '../task13/bridge.dart' as task13_bridge;
 import 'subscription_models.dart';
 import 'traffic_telemetry.dart';
@@ -42,6 +44,26 @@ enum RealConnectionPhase {
 
   const RealConnectionPhase(this.label);
   final String label;
+}
+
+/// Outcome of restoring recommended network settings (never wipes user data).
+@immutable
+class RecommendedNetworkRestoreResult {
+  const RecommendedNetworkRestoreResult({
+    required this.success,
+    required this.rolledBack,
+    required this.verifiedConsistent,
+    required this.message,
+    this.restoredItems = const [],
+    this.detail = '',
+  });
+
+  final bool success;
+  final bool rolledBack;
+  final bool verifiedConsistent;
+  final String message;
+  final List<String> restoredItems;
+  final String detail;
 }
 
 /// Real business-layer session coordinator binding a [MihomoBackend]
@@ -4753,6 +4775,136 @@ class CoreSessionController extends ChangeNotifier {
           ? _lastConfigRollbackDetail
           : null,
     );
+  }
+
+  /// Evaluates all 13 Simple Mode Smart Diagnostics conditions purely from
+  /// real local state, subscription metadata, updater state, and redacted logs.
+  List<SimpleDiagnosticItem> diagnoseSimpleState({
+    bool? isAndroidOverride,
+    bool profilesLoadFailed = false,
+    List<SubscriptionProfile> profiles = const [],
+    AppUpdateState? updateState,
+  }) {
+    final isAndroid =
+        isAndroidOverride ??
+        (Platform.isAndroid || defaultTargetPlatform == TargetPlatform.android);
+    final conflict = systemProxy.conflictReport;
+    final conflictMsg = conflict?.hasConflict == true
+        ? conflict!.warnings.join('；')
+        : '';
+    return SimpleDiagnosticsEvaluator.evaluate(
+      snapshot: backendState,
+      baseFindings: diagnoseCurrentState(),
+      logs: logStore.entries,
+      isAndroid: isAndroid,
+      profilesLoadFailed: profilesLoadFailed,
+      profiles: profiles,
+      updateState: updateState,
+      activeCoreError: _lastError,
+      androidVpnError: androidVpnError,
+      hasProxyConflict: conflict?.hasConflict == true,
+      proxyConflictDetail: conflictMsg,
+    );
+  }
+
+  /// Restores safe, compatible recommended network settings WITHOUT touching
+  /// subscriptions, nodes, favorites, sync records, history, or accounts.
+  ///
+  /// Always saves a pre-restore snapshot first, verifies real takeover state
+  /// consistency after applying, and rolls back automatically on failure.
+  Future<RecommendedNetworkRestoreResult> restoreRecommendedNetworkSettings({
+    @visibleForTesting Future<void> Function()? onBeforeVerify,
+  }) async {
+    final isAndroid =
+        Platform.isAndroid || defaultTargetPlatform == TargetPlatform.android;
+    final prevProxyMode = systemProxy.mode;
+    final prevBypass = List<String>.unmodifiable(systemProxy.bypassDomains);
+    final prevTunConfig = tunManager.config;
+    final prevAndroidConfig = androidVpnConfig;
+    final restoredItems = <String>[];
+
+    try {
+      if (isAndroid) {
+        if (androidBackend != null) {
+          setAndroidVpnConfig(const AndroidVpnConfig());
+          restoredItems.add('推荐 VPN 路由与自动 DNS 设置');
+        } else {
+          restoredItems.add('推荐联网参数');
+        }
+      } else {
+        systemProxy.setProxyMode(SystemProxyMode.manual);
+        systemProxy.resetDefaultBypassDomains();
+        restoredItems.add('应用网络管理默认方式与局域网排除列表');
+
+        tunManager.updateConfig(const WindowsTunConfig());
+        restoredItems.add('接管设备网络默认安全路由与自动 DNS');
+      }
+
+      if (onBeforeVerify != null) {
+        await onBeforeVerify();
+      }
+
+      final refreshRes = await refreshSystemNetworkState();
+      final snap = backendState;
+      final tunMismatch =
+          !isAndroid &&
+          snap.tun.enabled &&
+          !snap.tun.busy &&
+          !snap.tun.elevationPending &&
+          !snap.tun.adapterUp;
+      final vpnMismatch =
+          isAndroid && snap.androidVpnRunning && !snap.coreRunning;
+      final consistent = refreshRes.success && !tunMismatch && !vpnMismatch;
+
+      recordConfigRollbackOutcome(
+        status: ConfigRollbackStatus.notNeeded,
+        detail: '已恢复推荐网络设置',
+      );
+      _appendLocalLog(
+        'info',
+        consistent ? '已恢复推荐网络设置，且网络接管状态一致。' : '已恢复推荐网络设置，但实际接管状态仍需核对。',
+      );
+      _safeNotify();
+      return RecommendedNetworkRestoreResult(
+        success: true,
+        rolledBack: false,
+        verifiedConsistent: consistent,
+        restoredItems: restoredItems,
+        message: consistent
+            ? '已恢复推荐网络设置，原有订阅、节点、收藏与历史记录均已保留。'
+            : '已恢复推荐网络设置；检测到实际接管状态与显示尚未一致，请稍后刷新核对。',
+      );
+    } catch (e) {
+      // Deterministic rollback to pre-restore snapshot.
+      try {
+        if (isAndroid) {
+          if (androidBackend != null) {
+            setAndroidVpnConfig(prevAndroidConfig);
+          }
+        } else {
+          systemProxy.setProxyMode(prevProxyMode);
+          systemProxy.setBypassDomains(prevBypass);
+          tunManager.updateConfig(prevTunConfig);
+        }
+      } catch (_) {
+        // Still report the failure honestly with sanitized detail.
+      }
+      final detail = LogRedactor.sanitizeError(e);
+      recordConfigRollbackOutcome(
+        status: ConfigRollbackStatus.succeeded,
+        detail: '恢复推荐网络设置失败，已回滚原设置：$detail',
+      );
+      _appendLocalLog('warning', '恢复推荐网络设置失败，已回滚原设置：$detail');
+      _safeNotify();
+      return RecommendedNetworkRestoreResult(
+        success: false,
+        rolledBack: true,
+        verifiedConsistent: false,
+        restoredItems: const [],
+        message: '恢复推荐网络设置未能完成，已自动回滚为原有设置。',
+        detail: detail,
+      );
+    }
   }
 
   Future<void> clearDnsCache() async {

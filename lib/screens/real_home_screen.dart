@@ -11,6 +11,7 @@ import '../widgets/context_help.dart';
 import '../core/backend_state.dart';
 import '../core/core_session_controller.dart';
 import '../core/mihomo_models.dart';
+import '../core/ui_terminology.dart';
 import '../core/subscription_models.dart' show formatTrafficBytes;
 import '../core/traffic_telemetry.dart';
 import '../emoji/emoji.dart';
@@ -30,7 +31,11 @@ export '../widgets/network_access_actions.dart' show needsTunConsent;
 
 /// Service availability, OS ownership and verified egress are separate facts.
 ({String title, String note, bool active, bool warning, bool explanatory})
-describeHome(BackendStateSnapshot s, {required bool android}) {
+describeHome(
+  BackendStateSnapshot s, {
+  required bool android,
+  bool simple = false,
+}) {
   final owned = android
       ? s.androidVpnRunning
       : (s.systemProxy.enabled && s.systemProxy.appliedByMeridian) ||
@@ -78,7 +83,7 @@ describeHome(BackendStateSnapshot s, {required bool android}) {
       : !s.coreRunning
       ? '未启用代理'
       : direct
-      ? '直连模式'
+      ? UiTerminology.directTitle(simple: simple)
       : !owned
       ? '服务已启动'
       : failed
@@ -89,19 +94,25 @@ describeHome(BackendStateSnapshot s, {required bool android}) {
       ? '按规则代理'
       : '全局代理已开启';
   final note = s.coreLifecycle == CoreLifecycleStatus.error
-      ? '请检查订阅或配置，详情见日志与诊断。'
+      ? (simple
+            ? '请检查订阅或配置，详情见智能诊断。'
+            : '请检查订阅或配置，详情见日志与诊断。')
       : s.operation.isFailed &&
             s.operation.kind == BackendOperationKind.switchMode
       ? '模式切换失败，请核对服务状态。'
       : !s.coreRunning
       ? android
-            ? '开启 VPN 即可启动代理服务。'
-            : '开启系统代理或 TUN 时会自动启动服务。'
+            ? (simple
+                  ? '添加订阅后开启开关即可连接。'
+                  : '开启 VPN 即可启动代理服务。')
+            : (simple
+                  ? '添加订阅后开启应用网络管理或接管设备网络即可连接。'
+                  : '开启系统代理或 TUN 时会自动启动服务。')
       : direct
-      ? '流量不经过代理节点。'
+      ? UiTerminology.directHelp
       : !owned
       ? android
-            ? 'VPN 未开启。'
+            ? (simple ? '尚未开启接管。' : 'VPN 未开启。')
             : 'Meridian 尚未接管系统流量。'
       : failed
       ? '无法验证当前出口，请重试。'
@@ -220,7 +231,8 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                   .where((n) => n.isSelected)
                   .singleOrNull;
               return (
-                describeHome(v, android: android),
+                describeHome(v, android: android, simple: state.isSimpleMode),
+                state.isSimpleMode,
                 v.coreRunning,
                 accessBusy(v),
                 v.outboundMode,
@@ -440,8 +452,14 @@ class _RealHomeScreenState extends State<RealHomeScreen>
               value: 'details',
               child: Text(expanded ? '收起详细信息' : '显示详细信息'),
             ),
-            const PopupMenuItem(value: 'network', child: Text('网络与 DNS')),
-            const PopupMenuItem(value: 'logs', child: Text('日志与诊断')),
+            PopupMenuItem(
+              value: 'network',
+              child: Text(UiTerminology.networkTitle(simple: state.isSimpleMode)),
+            ),
+            PopupMenuItem(
+              value: 'logs',
+              child: Text(UiTerminology.logsTitle(simple: state.isSimpleMode)),
+            ),
             const PopupMenuDivider(),
             PopupMenuItem(
               value: 'density',
@@ -469,8 +487,14 @@ class _RealHomeScreenState extends State<RealHomeScreen>
     bool busy,
     bool wide,
   ) {
-    final info = describeHome(s, android: android);
+    final simple = state.isSimpleMode;
+    final info = describeHome(s, android: android, simple: simple);
     final isHelp = info.explanatory && !s.coreRunning;
+    final needsFirstSub =
+        simple &&
+        !s.coreRunning &&
+        s.activeSubscription == null &&
+        !s.groups.any((g) => !g.hidden);
     final delay = s.nodeDelays[s.selectedNodeName];
     final currentGroup = s.groups
         .where((g) => g.name == s.selectedGroupName)
@@ -487,7 +511,7 @@ class _RealHomeScreenState extends State<RealHomeScreen>
         s.outboundMode == MihomoMode.direct ||
         s.selectedNodeName.trim().toUpperCase() == 'DIRECT';
     final displayNodeLabel = isDirectSelection
-        ? '直连（DIRECT）'
+        ? (simple ? UiTerminology.directTitle(simple: true) : '直连（DIRECT）')
         : flag.displayName(s.selectedNodeName);
     final showStart =
         !android && !s.coreRunning && !core.isPlatformUnimplemented;
@@ -531,7 +555,7 @@ class _RealHomeScreenState extends State<RealHomeScreen>
                 ),
               ),
             ),
-            if (showStart)
+            if (showStart && !needsFirstSub)
               FilledButton(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 44),
@@ -549,7 +573,45 @@ class _RealHomeScreenState extends State<RealHomeScreen>
           const SizedBox(height: 8),
           Text(info.note, style: TextStyle(fontSize: 13, color: c.inkMuted)),
         ],
+        if (needsFirstSub) ...[
+          const SizedBox(height: 12),
+          Text(
+            '粘贴订阅链接即可开始使用，无需配置参数。',
+            style: TextStyle(fontSize: 13, color: c.inkMuted, height: 1.4),
+          ),
+        ],
         SizedBox(height: wide ? 24 : 8),
+        if (needsFirstSub)
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.icon(
+                key: const ValueKey('home-quick-add-sub'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                onPressed: busy ? null : () => state.setTab(NavTab.subscriptions),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(UiTerminology.addSubscription(simple: true)),
+              ),
+              if (showStart)
+                TextButton(
+                  onPressed: busy ? null : () => state.setTab(NavTab.subscriptions),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    foregroundColor: c.inkBody,
+                  ),
+                  child: const Text('导入本地配置'),
+                ),
+            ],
+          )
+        else
         Row(
           children: [
             Expanded(
@@ -649,18 +711,24 @@ class _RealHomeScreenState extends State<RealHomeScreen>
   Widget access(MeridianColors c, BackendStateSnapshot s, bool busy) {
     final sp = s.systemProxy;
     final t = s.tun;
+    final simple = state.isSimpleMode;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         RouteModeControl(
           value: s.outboundMode,
+          simple: simple,
           onChange: busy
               ? null
               : (mode) {
                   if (mode != s.outboundMode) {
                     perform('mode', () async {
                       if (!await core.setOutboundMode(mode)) {
-                        message('模式切换失败，请查看日志与诊断。');
+                        message(
+                          simple
+                              ? '模式切换失败，请查看智能诊断。'
+                              : '模式切换失败，请查看日志与诊断。',
+                        );
                       }
                     });
                   }
@@ -669,18 +737,21 @@ class _RealHomeScreenState extends State<RealHomeScreen>
         const SizedBox(height: 12),
         if (android)
           AccessRow(
-            label: 'Android VPN',
+            label: simple ? '接管设备网络' : 'Android VPN',
             icon: Icons.vpn_key_outlined,
             value: s.androidVpnRunning,
+            help: simple ? UiTerminology.androidVpnHelp : '',
             detail: s.androidVpnRunning
                 ? '已开启'
                 : core.isPlatformUnimplemented
                 ? '当前设备不可用'
                 : switch (s.androidVpnStateLabel) {
-                    'starting' => '正在建立 VPN 连接',
-                    'stopping' => '正在断开 VPN',
-                    'error' => 'VPN 未能启动，请检查授权',
-                    _ => '通过 VPN 接管设备流量',
+                    'starting' => '正在建立连接',
+                    'stopping' => '正在断开连接',
+                    'error' => simple
+                        ? '尚未完成系统授权，点击重试'
+                        : 'VPN 未能启动，请检查授权',
+                    _ => simple ? '开启后自动接管设备联网' : '通过 VPN 接管设备流量',
                   },
             pending:
                 pending == 'vpn' ||
@@ -689,9 +760,10 @@ class _RealHomeScreenState extends State<RealHomeScreen>
           )
         else ...[
           AccessRow(
-            label: '系统代理',
+            label: UiTerminology.systemProxy(simple: simple),
             icon: Icons.language,
             value: sp.enabled && sp.appliedByMeridian,
+            help: simple ? UiTerminology.systemProxyHelp : '',
             detail: sp.enabled && !sp.appliedByMeridian
                 ? '已开启，由其他应用管理'
                 : sp.hasPendingRecovery
@@ -704,9 +776,10 @@ class _RealHomeScreenState extends State<RealHomeScreen>
           ),
           const Divider(),
           AccessRow(
-            label: '虚拟网卡 TUN',
+            label: UiTerminology.tun(simple: simple),
             icon: Icons.router_outlined,
             value: t.enabled,
+            help: simple ? UiTerminology.tunHelp : '',
             detail: t.elevationPending
                 ? '正在等待管理员授权'
                 : t.enabled && !t.adapterUp
@@ -967,7 +1040,9 @@ class _RealHomeScreenState extends State<RealHomeScreen>
             alignment: Alignment.centerLeft,
             child: TextButton(
               onPressed: () => state.setTab(NavTab.logs),
-              child: const Text('查看日志与诊断'),
+              child: Text(
+                state.isSimpleMode ? '查看智能诊断' : '查看日志与诊断',
+              ),
             ),
           ),
         ],

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core_session_controller.dart';
+import '../core/ui_terminology.dart';
 import '../emoji/emoji.dart';
 import '../core/mihomo_models.dart';
 import '../core/traffic_telemetry.dart';

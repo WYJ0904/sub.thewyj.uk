@@ -1184,6 +1184,31 @@ class ProfileManager extends ChangeNotifier {
     return '${prefix}_${ts}_$rnd';
   }
 
+  /// Exposes the read-only index path so recovery UI can report it accurately
+  /// without ever mutating or erasing corrupted user data.
+  String get profilesIndexPath => _profilesIndexFile.path;
+
+  /// Non-destructively attempts to re-read `profiles.json` (and `.previous`
+  /// backup) when the index previously failed to load. Never clears write
+  /// protection unless a valid index or `.previous` backup actually exists.
+  Future<bool> retryLoadProfilesIndex() async {
+    final hasPrimary = _profilesIndexFile.existsSync();
+    final hasPrev = File('${_profilesIndexFile.path}.previous').existsSync();
+    if (!hasPrimary && !hasPrev) {
+      _profilesLoadFailed = true;
+      _safeNotify();
+      return false;
+    }
+    _profilesLoadFailed = false;
+    await _loadAll();
+    if (!_profilesLoadFailed) {
+      await _reconcileRuntimeConfigIfEmpty();
+      await _syncActiveProfileToSession(applyIfRunning: false);
+    }
+    _safeNotify();
+    return !_profilesLoadFailed;
+  }
+
   Future<void> initialize() async {
     if (_loaded) return;
     await Directory(storageDir).create(recursive: true);

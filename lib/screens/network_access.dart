@@ -12,7 +12,7 @@ extension _AccessLayout on _RealNetworkScreenState {
       children: [
         Expanded(
           child: Text(
-            '网络与 DNS',
+            UiTerminology.networkTitle(simple: widget.state.isSimpleMode),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -100,6 +100,238 @@ extension _AccessLayout on _RealNetworkScreenState {
           ),
       ],
     );
+  }
+
+  Widget _simpleNetworkOverview(
+    BuildContext context,
+    BackendStateSnapshot s,
+  ) {
+    final c = MeridianColors.of(context);
+    final sp = core.systemProxy;
+    final proxy = s.systemProxy;
+    final own = proxy.enabled && proxy.appliedByMeridian;
+    final t = s.tun;
+    final busy = accessBusy(s);
+    final isAndroid = Platform.isAndroid || core.androidBackend != null;
+    final muted = TextStyle(fontSize: 13, color: c.inkMuted, height: 1.45);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isAndroid)
+          AccessRow(
+            label: '接管设备网络',
+            icon: Icons.vpn_key_outlined,
+            value: s.androidVpnRunning,
+            help: UiTerminology.androidVpnHelp,
+            detail: core.androidBackend == null
+                ? '当前设备不可用'
+                : s.androidVpnRunning
+                ? '已开启 · 正在保护本机联网'
+                : '开启后自动接管设备联网',
+            pending:
+                pending == 'vpn' ||
+                const {'starting', 'stopping'}.contains(s.androidVpnStateLabel),
+            onTap: busy || core.androidBackend == null ? null : vpn,
+          )
+        else ...[
+          AccessRow(
+            label: UiTerminology.systemProxy(simple: true),
+            icon: Icons.language,
+            value: own,
+            help: UiTerminology.systemProxyHelp,
+            detail: !proxy.supported
+                ? '当前平台不可用'
+                : proxy.enabled && !own
+                ? '已开启，由其他应用管理'
+                : own
+                ? '正在管理浏览器及常用应用联网'
+                : '接管浏览器与多数常用应用',
+            pending: pending == 'proxy',
+            onTap: busy || !proxy.supported ? null : systemProxy,
+          ),
+          const Divider(),
+          AccessRow(
+            label: UiTerminology.tun(simple: true),
+            icon: Icons.router_outlined,
+            value: t.enabled,
+            help: UiTerminology.tunHelp,
+            detail: t.elevationPending
+                ? '正在等待管理员授权'
+                : !t.supported
+                ? '当前平台不可用'
+                : t.enabled
+                ? (t.adapterUp ? '已开启 · 正在接管设备网络' : '正在确认状态')
+                : t.requiresElevation
+                ? '开启时将请求管理员权限'
+                : '让所有应用按规则联网',
+            pending: t.busy || (pending == 'tun' && !needsTunConsent(s)),
+            onTap: busy || !t.supported ? null : tun,
+          ),
+          if (own && t.enabled) ...[
+            const SizedBox(height: 4),
+            _notice(c, '应用网络管理和接管设备网络可独立控制，关闭其中一项不会关闭另一项。'),
+          ],
+          if (proxy.hasPendingRecovery) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: [
+                _action(
+                  '恢复系统原有网络设置',
+                  busy
+                      ? null
+                      : () => perform('recover', () async {
+                          await sp.recoverFromAbnormalExit();
+                        }),
+                ),
+              ],
+            ),
+          ],
+        ],
+        const SizedBox(height: 8),
+        const Divider(),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Row(
+            children: [
+              Icon(Icons.dns_outlined, size: 20, color: c.inkMuted),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    HelpLabel(
+                      '域名解析（DNS）',
+                      '简洁模式下由软件采用安全、兼容的推荐配置自动处理，如需自定义可切换到专业模式。',
+                      style: TextStyle(fontSize: 15, color: c.ink),
+                    ),
+                    const SizedBox(height: 2),
+                    Text('已由软件自动配置', style: muted),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () =>
+                    widget.state.setUiMode(UiMode.pro),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  foregroundColor: c.inkBody,
+                ),
+                child: const Text('专业模式'),
+              ),
+            ],
+          ),
+        ),
+        const Divider(),
+        InkWell(
+          key: const ValueKey('simple-restore-recommended'),
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _previewRestoreRecommended(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Row(
+              children: [
+                Icon(Icons.settings_backup_restore, size: 20, color: c.accent),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        UiTerminology.restoreRecommendedTitle,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: c.ink,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '保留全部订阅、节点、收藏与历史记录',
+                        style: muted,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, size: 18, color: c.inkMuted),
+              ],
+            ),
+          ),
+        ),
+        const Divider(),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => widget.state.setUiMode(UiMode.pro),
+            style: TextButton.styleFrom(foregroundColor: c.inkMuted),
+            child: const Text('需要自定义端口、协议栈或 YAML？切换到专业模式'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _previewRestoreRecommended(BuildContext context) async {
+    final c = MeridianColors.of(context);
+    final confirmed = await showMeridianModal<bool>(
+      context: context,
+      maxWidth: 440,
+      reducedMotion: accessReduced(context),
+      builder: (ctx) => SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              UiTerminology.restoreRecommendedTitle,
+              style: Theme.of(ctx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '将会恢复以下设置：',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: c.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '• 推荐的网络接管方式与路由参数\n• 默认自动 DNS 设置\n• 默认局域网兼容与排除列表',
+              style: TextStyle(fontSize: 13.5, color: c.inkBody, height: 1.55),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '执行前会先保存当前设置，失败时可回滚。订阅、节点、收藏、同步记录、历史数据与账户配置不会被清空。',
+              style: TextStyle(fontSize: 13, color: c.inkMuted, height: 1.5),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('确认恢复'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await perform('restore-recommended', () async {
+        final result = await core.restoreRecommendedNetworkSettings();
+        message(result.message);
+      });
+    }
   }
 
   Widget _access(BuildContext context, BackendStateSnapshot s) {

@@ -22,6 +22,7 @@ import 'package:thewyj_ui_prototype/core/runtime_session_store.dart';
 import 'package:thewyj_ui_prototype/core/subscription_models.dart';
 import 'package:thewyj_ui_prototype/core/windows_system_proxy.dart';
 import 'package:thewyj_ui_prototype/models/app_state.dart';
+import 'package:thewyj_ui_prototype/models/ui_preferences.dart';
 import 'package:thewyj_ui_prototype/screens/real_home_screen.dart';
 import 'package:thewyj_ui_prototype/screens/real_network_screen.dart';
 import 'package:thewyj_ui_prototype/theme/meridian_theme.dart';
@@ -223,6 +224,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final state = PrototypeState(
+      initialUiMode: UiMode.pro,
       runtimeMode: RuntimeMode.real,
       sessionStore: MemoryRuntimeSessionStore(),
       mihomoBackend: UnsupportedPlatformMihomoBackend(platformReason: 'test'),

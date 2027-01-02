@@ -1,9 +1,18 @@
 part of 'real_logs_screen.dart';
 
 class _SmartDiagnostics extends StatefulWidget {
-  const _SmartDiagnostics({required this.core, required this.sanitize});
+  const _SmartDiagnostics({
+    required this.core,
+    required this.sanitize,
+    this.simple = false,
+    this.state,
+    this.onOpenTab,
+  });
   final CoreSessionController core;
   final String Function(String) sanitize;
+  final bool simple;
+  final PrototypeState? state;
+  final ValueChanged<NavTab>? onOpenTab;
   @override
   State<_SmartDiagnostics> createState() => _SmartDiagnosticsState();
 }
@@ -11,15 +20,35 @@ class _SmartDiagnostics extends StatefulWidget {
 class _SmartDiagnosticsState extends State<_SmartDiagnostics> {
   String? expanded;
   DiagnosticDomain? category;
+  bool _busyAction = false;
   CoreSessionController get core => widget.core;
+
   @override
   Widget build(BuildContext context) => UiSlice(
-    listenable: core,
+    listenable: Listenable.merge([
+      core,
+      if (widget.state?.profileManager != null) widget.state!.profileManager!,
+      if (widget.state?.appUpdateService != null)
+        widget.state!.appUpdateService!,
+    ]),
     select: () {
       final snap = core.backendState;
+      final pm = widget.state?.profileManager;
+      final upd = widget.state?.appUpdateService?.state;
       return (
         snap.contractVersion,
         snap.coreRunning,
+        snap.coreLifecycle,
+        snap.exit.verificationState,
+        snap.androidVpnRunning,
+        snap.androidVpnStateLabel,
+        snap.tun.enabled,
+        snap.tun.adapterUp,
+        snap.systemProxy.enabled,
+        snap.systemProxy.appliedByMeridian,
+        snap.systemProxy.hasPendingRecovery,
+        snap.selectedNodeName,
+        snap.nodeDelays[snap.selectedNodeName]?.state,
         core.maskIp,
         core.lastError,
         core.lastConfigRollbackStatus,
@@ -27,6 +56,10 @@ class _SmartDiagnosticsState extends State<_SmartDiagnostics> {
         core.androidVpnError,
         core.systemProxy.conflictReport?.hasConflict,
         core.systemProxy.conflictReport?.warnings.join('；'),
+        pm?.profilesLoadFailed,
+        pm?.profiles.length,
+        pm?.profiles.where((p) => !p.lastUpdateSucceeded).length,
+        upd?.status,
       );
     },
     builder: (ctx, _) => ListenableBuilder(
@@ -35,10 +68,150 @@ class _SmartDiagnosticsState extends State<_SmartDiagnostics> {
         if (core.backendState.contractVersion != 1) {
           return const Center(child: Text('服务版本与诊断页不兼容。'));
         }
+        if (widget.simple) {
+          final pm = widget.state?.profileManager;
+          final items = core.diagnoseSimpleState(
+            profilesLoadFailed: pm?.profilesLoadFailed ?? false,
+            profiles: pm?.profiles ?? const [],
+            updateState: widget.state?.appUpdateService?.state,
+          );
+          return _simpleContent(items);
+        }
         return _content(core.diagnoseCurrentState());
       },
     ),
   );
+
+  Future<void> _runSimpleAction(SimpleDiagnosticAction action) async {
+    if (_busyAction) return;
+    final messenger = widget.state;
+    switch (action) {
+      case SimpleDiagnosticAction.pickNode:
+        widget.onOpenTab?.call(NavTab.nodes);
+      case SimpleDiagnosticAction.openSubscriptions:
+        widget.onOpenTab?.call(NavTab.subscriptions);
+      case SimpleDiagnosticAction.openNetwork:
+        widget.onOpenTab?.call(NavTab.networkDns);
+      case SimpleDiagnosticAction.retryUpdate:
+        AppUpdateHost.check(context);
+      case SimpleDiagnosticAction.reconnect:
+        setState(() => _busyAction = true);
+        try {
+          if (core.backendState.coreRunning) {
+            await core.verifyExit();
+          } else {
+            await core.startCore();
+          }
+          messenger?.notifyMockAction('已尝试重新连接，请核对当前状态。');
+        } catch (_) {
+          messenger?.notifyMockAction('重新连接失败，请查看详情日志。');
+        } finally {
+          if (mounted) setState(() => _busyAction = false);
+        }
+      case SimpleDiagnosticAction.restoreRecommended:
+        setState(() => _busyAction = true);
+        try {
+          final res = await core.restoreRecommendedNetworkSettings();
+          messenger?.notifyMockAction(res.message);
+        } finally {
+          if (mounted) setState(() => _busyAction = false);
+        }
+      case SimpleDiagnosticAction.none:
+        break;
+    }
+  }
+
+  Widget _simpleContent(List<SimpleDiagnosticItem> items) {
+    final c = MeridianColors.of(context);
+    final muted = TextStyle(color: c.inkMuted, fontSize: 13, height: 1.5);
+    final store = core.logStore;
+    final hasData = store.entryCount > 0 || items.isNotEmpty;
+    return ListView(
+      key: const PageStorageKey('smart-diagnostics-simple'),
+      padding: const EdgeInsets.only(bottom: 24),
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Text(
+              items.isEmpty ? '暂未发现异常' : '发现 ${items.length} 个需要关注的问题',
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 15,
+                color: c.ink,
+              ),
+            ),
+            TextButton(
+              onPressed: _busyAction
+                  ? null
+                  : () => _runSimpleAction(
+                      SimpleDiagnosticAction.restoreRecommended,
+                    ),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                foregroundColor: c.inkBody,
+              ),
+              child: const Text(UiTerminology.restoreRecommendedTitle),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '诊断结果仅依据本机真实状态与检查生成；无法确认时会明确提示。',
+          style: muted,
+        ),
+        const SizedBox(height: 10),
+        const Divider(height: 1),
+        if (items.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 56),
+            child: Column(
+              children: [
+                Icon(
+                  hasData
+                      ? Icons.fact_check_outlined
+                      : Icons.manage_search_outlined,
+                  size: 29,
+                  color: c.inkMuted,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  hasData ? '当前记录未发现异常' : '暂无诊断数据',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: c.ink,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '如果遇到连接问题，请先尝试重新连接后再查看此处。',
+                  textAlign: TextAlign.center,
+                  style: muted,
+                ),
+              ],
+            ),
+          ),
+        for (final item in items)
+          _SimpleFindingRow(
+            key: ValueKey('simple-finding-${item.id}'),
+            item: item,
+            open: expanded == item.id,
+            busy: _busyAction,
+            toggle: () =>
+                setState(() => expanded = expanded == item.id ? null : item.id),
+            sample: expanded == item.id
+                ? widget.sanitize(item.technicalDetail)
+                : '',
+            onAction: _runSimpleAction,
+          ),
+      ],
+    );
+  }
+
   Widget _content(List<DiagnosticFinding> findings) {
     final c = MeridianColors.of(context);
     final muted = TextStyle(color: c.inkMuted, fontSize: 13, height: 1.5);
@@ -175,6 +348,154 @@ class _SmartDiagnosticsState extends State<_SmartDiagnostics> {
                 setState(() => expanded = expanded == f.id ? null : f.id),
             sample: expanded == f.id ? widget.sanitize(f.sampleLine) : '',
           ),
+      ],
+    );
+  }
+}
+
+class _SimpleFindingRow extends StatelessWidget {
+  const _SimpleFindingRow({
+    super.key,
+    required this.item,
+    required this.open,
+    required this.busy,
+    required this.toggle,
+    required this.sample,
+    required this.onAction,
+  });
+
+  final SimpleDiagnosticItem item;
+  final bool open, busy;
+  final VoidCallback toggle;
+  final String sample;
+  final ValueChanged<SimpleDiagnosticAction> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = MeridianColors.of(context);
+    final (tone, icon) = switch (item.severity) {
+      DiagnosticSeverity.critical => (c.danger, Icons.error_outline),
+      DiagnosticSeverity.warning => (c.warn, Icons.warning_amber_rounded),
+      DiagnosticSeverity.info => (c.accent, Icons.info_outline),
+    };
+    final muted = TextStyle(fontSize: 13, color: c.inkMuted, height: 1.5);
+    final at = item.lastSeen?.toLocal().toString().split('.').first ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          expanded: open,
+          child: InkWell(
+            key: ValueKey('finding-${item.id}'),
+            onTap: toggle,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(icon, color: tone, size: 20),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                            height: 1.4,
+                            color: c.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          item.causeConfirmed
+                              ? '可能原因：${item.cause}'
+                              : '原因：暂未确定原因',
+                          style: muted,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '推荐操作：${item.recommendation}',
+                          style: TextStyle(
+                            color: c.inkBody,
+                            fontSize: 14,
+                            height: 1.55,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            if (item.primaryAction !=
+                                SimpleDiagnosticAction.none)
+                              TextButton(
+                                onPressed: busy
+                                    ? null
+                                    : () => onAction(item.primaryAction),
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                ),
+                                child: Text(item.primaryAction.label),
+                              ),
+                            TextButton(
+                              onPressed: toggle,
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                foregroundColor: c.inkMuted,
+                              ),
+                              child: Text(open ? '收起详情' : '查看详情'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    curve: MeridianMotion.curve,
+                    duration: MeridianMotion.duration(context),
+                    child: Icon(Icons.expand_more, color: c.inkMuted, size: 19),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        MeridianReveal(
+          open: open,
+          builder: () => Padding(
+            padding: const EdgeInsets.fromLTRB(34, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (at.isNotEmpty) Text('最近发现  $at', style: muted),
+                if (sample.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    sample,
+                    style: monoStyle(context, size: 13, color: c.inkBody),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 4),
+                  Text('暂无更多脱敏技术信息。', style: muted),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
       ],
     );
   }

@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/core_session_controller.dart';
+import '../core/smart_diagnostics_engine.dart';
+import '../core/ui_terminology.dart';
+import '../widgets/app_update_prompt.dart';
 import '../core/mihomo_models.dart' show CoreLogEntry, maskIpAddress;
 import '../widgets/home_controls.dart';
 import '../widgets/ui_slice.dart';
@@ -13,6 +16,7 @@ import '../core/log_redactor.dart';
 import '../core/subscription_models.dart';
 import '../core/traffic_telemetry.dart';
 import '../models/app_state.dart';
+import '../models/mock_data.dart' show NavTab;
 import '../theme/meridian_theme.dart';
 import '../widgets/common_ui.dart';
 import 'log_actions.dart';
@@ -100,6 +104,7 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
   Widget build(BuildContext context) {
     final c = MeridianColors.of(context);
     final wide = widget.isDesktopLayout;
+    final simple = widget.state.isSimpleMode;
     if (core.backendState.contractVersion != 1) {
       return const Center(child: Text('当前服务版本与日志页不兼容。'));
     }
@@ -120,7 +125,7 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
             runSpacing: 4,
             children: [
               Text(
-                '日志与诊断',
+                UiTerminology.logsTitle(simple: simple),
                 style: TextStyle(
                   fontSize: wide ? 20 : 18,
                   fontWeight: FontWeight.w600,
@@ -155,7 +160,9 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
           const SizedBox(height: 12),
           Wrap(
             children: [
-              for (final tab in const [(0, '实时日志'), (1, '流量统计'), (2, '智能诊断')])
+              for (final tab in simple
+                  ? const [(2, '智能诊断'), (1, '流量统计'), (0, '详情与日志')]
+                  : const [(0, '实时日志'), (1, '流量统计'), (2, '智能诊断')])
                 Semantics(
                   button: true,
                   selected: _tab == tab.$1,
@@ -677,8 +684,13 @@ class _RealLogsScreenState extends State<RealLogsScreen> {
     );
   }
 
-  Widget _buildDiagnosticsTab(BuildContext context) =>
-      _SmartDiagnostics(core:core, sanitize:_sanitize);
+  Widget _buildDiagnosticsTab(BuildContext context) => _SmartDiagnostics(
+    core: core,
+    sanitize: _sanitize,
+    simple: widget.state.isSimpleMode,
+    state: widget.state,
+    onOpenTab: widget.state.setTab,
+  );
 
   String _fmtDate(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, "0")}-${d.day.toString().padLeft(2, "0")}';

@@ -4,7 +4,7 @@
 
 #define MyAppName "Meridian"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.3"
+  #define MyAppVersion "2.0.0"
 #endif
 #define MyAppPublisher "TheWYJ"
 #define MyAppURL "https://github.com/WYJ0904/sub.thewyj.uk"

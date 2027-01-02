@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/subscription_models.dart';
 import '../core/backend_state.dart';
+import '../core/ui_terminology.dart';
 import '../emoji/emoji.dart';
 import '../theme/meridian_theme.dart';
 
@@ -50,6 +51,8 @@ class SubscriptionsList extends StatefulWidget {
     required this.onAction,
     required this.recipeCount,
     this.profilesLoadFailed = false,
+    this.onRetryLoadIndex,
+    this.simple = false,
   });
   final List<SubscriptionProfile> profiles;
   final BackendProfileApplyState applyState;
@@ -58,10 +61,12 @@ class SubscriptionsList extends StatefulWidget {
   final Set<String> updating;
   final bool busy;
   final VoidCallback onImport, onUpdateAll;
+  final VoidCallback? onRetryLoadIndex;
   final ValueChanged<int> onTool;
   final void Function(ProfileAction, SubscriptionProfile) onAction;
   final int recipeCount;
   final bool profilesLoadFailed;
+  final bool simple;
 
   @override
   State<SubscriptionsList> createState() => _SubscriptionsListState();
@@ -130,7 +135,7 @@ class _SubscriptionsListState extends State<SubscriptionsList> {
         padding: const EdgeInsets.symmetric(horizontal: 14),
       ),
       icon: const Icon(Icons.add, size: 18),
-      label: const Text('导入订阅'),
+      label: Text(UiTerminology.addSubscription(simple: widget.simple)),
     );
     final tools = PopupMenuButton<int>(
       tooltip: '配置工具',
@@ -160,6 +165,7 @@ class _SubscriptionsListState extends State<SubscriptionsList> {
           profile: p,
           active: active,
           wide: wide,
+          simple: widget.simple,
           expanded: active || _expanded.contains(p.id),
           busy: blocked,
           progress: widget.pending == p.id || widget.updating.contains(p.id),
@@ -359,6 +365,8 @@ class _SubscriptionsListState extends State<SubscriptionsList> {
                             Text(
                               widget.profilesLoadFailed
                                   ? '原始数据已保留并开启写保护，未覆盖为空列表。请核对或从备份恢复 profiles.json。'
+                                  : widget.simple
+                                  ? '粘贴订阅链接即可自动解析并加载节点，无需手动配置参数。'
                                   : '使用订阅链接、配置文件、文本或二维码添加线路。',
                               style: TextStyle(color: c.inkMuted),
                               textAlign: TextAlign.center,
@@ -366,6 +374,23 @@ class _SubscriptionsListState extends State<SubscriptionsList> {
                             if (!widget.profilesLoadFailed) ...[
                               const SizedBox(height: 24),
                               add,
+                            ] else if (widget.onRetryLoadIndex != null) ...[
+                              const SizedBox(height: 20),
+                              FilledButton.icon(
+                                key: const ValueKey('retry-load-profiles-index'),
+                                onPressed: blocked
+                                    ? null
+                                    : widget.onRetryLoadIndex,
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 44),
+                                  shape: menuShape,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('重新读取索引'),
+                              ),
                             ],
                           ],
                         ),
@@ -478,6 +503,7 @@ class _ProfileRow extends StatelessWidget {
     required this.profile,
     required this.wide,
     required this.active,
+    this.simple = false,
     required this.expanded,
     required this.busy,
     required this.progress,
@@ -491,7 +517,7 @@ class _ProfileRow extends StatelessWidget {
     required this.menuMotion,
   });
   final SubscriptionProfile profile;
-  final bool wide, active, expanded, busy, progress, applied, mismatch, running;
+  final bool wide, active, simple, expanded, busy, progress, applied, mismatch, running;
   final String? liveName;
   final ProfileApplyStatus status;
   final ValueChanged<ProfileAction> onAction;
@@ -830,7 +856,13 @@ class _ProfileRow extends StatelessWidget {
                         spacing: 20,
                         runSpacing: 6,
                         children: [
-                          Text(p.sourceType.label, style: muted),
+                          Text(
+                            UiTerminology.profileSourceLabel(
+                              isRemote: p.isRemote,
+                              simple: simple,
+                            ),
+                            style: muted,
+                          ),
                           Text(
                             '${p.isRemote ? '上次下载' : '上次更新'}  ${lastUpdated()}',
                             style: muted,
@@ -855,7 +887,7 @@ class _ProfileRow extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.only(left: wide ? 32 : 0, top: 4),
                   child: Text(
-                    '${p.sourceType.label}  ·  上次更新  ${lastUpdated()}',
+                    '${UiTerminology.profileSourceLabel(isRemote: p.isRemote, simple: simple)}  ·  上次更新  ${lastUpdated()}',
                     style: muted,
                   ),
                 ),

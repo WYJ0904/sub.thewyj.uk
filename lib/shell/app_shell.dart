@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/ui_terminology.dart';
 import '../emoji/emoji.dart';
 import '../models/app_state.dart';
 import '../widgets/ui_slice.dart';
@@ -180,7 +181,10 @@ class _AppShellState extends State<AppShell> {
         ),
         NavTab.logs => RealLogsScreen(
           state: widget.state,
-          initialTab: _tool == ToolDestination.diagnostics ? 2 : 0,
+          initialTab:
+              _tool == ToolDestination.diagnostics || widget.state.isSimpleMode
+              ? 2
+              : 0,
           isDesktopLayout: isDesktop,
         ),
         NavTab.overrides =>
@@ -685,11 +689,12 @@ class _DesktopSidebar extends StatelessWidget {
                                 ? '更多功能'
                                 : switch (root) {
                                     MobileRootTab.home => NavTab.home.label,
-                                    MobileRootTab.nodes => NavTab.nodes.label,
-                                    MobileRootTab.subscriptions =>
-                                      NavTab.subscriptions.label,
+                                    MobileRootTab.nodes => '节点',
+                                    MobileRootTab.subscriptions => '订阅',
                                     MobileRootTab.connections =>
-                                      NavTab.connections.label,
+                                      UiTerminology.connectionsNav(
+                                        simple: true,
+                                      ),
                                     MobileRootTab.more => '更多功能',
                                   },
                             icon: switch (root) {

@@ -307,13 +307,18 @@ class _ConnectionList extends StatelessWidget {
                           children: [
                             if (closed)
                               IconButton(
-                                tooltip: '返回活跃连接',
+                                tooltip:
+                                    '返回${UiTerminology.connectionsTitle(simple: !pro)}',
                                 onPressed: state.returnToLive,
                                 icon: const Icon(Icons.arrow_back, size: 20),
                               ),
                             Expanded(
                               child: Text(
-                                closed ? '已关闭连接' : '活跃连接',
+                                closed
+                                    ? '已关闭连接'
+                                    : UiTerminology.connectionsTitle(
+                                        simple: !pro,
+                                      ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

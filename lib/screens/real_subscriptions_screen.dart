@@ -128,6 +128,15 @@ class _RealSubscriptionsScreenState extends State<RealSubscriptionsScreen> {
           },
           recipeCount: pm.recipes.length,
           profilesLoadFailed: pm.profilesLoadFailed,
+          onRetryLoadIndex: () async {
+            final ok = await pm.retryLoadProfilesIndex();
+            _flash(
+              ok
+                  ? '已恢复订阅索引。'
+                  : '索引仍无法读取，原始文件已保持写保护未覆盖，请从备份恢复 profiles.json。',
+            );
+          },
+          simple: widget.state.isSimpleMode,
         );
       },
     );

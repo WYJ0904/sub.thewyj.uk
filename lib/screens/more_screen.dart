@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/ui_terminology.dart';
 import '../widgets/app_update_prompt.dart';
 import '../models/app_state.dart';
 import '../models/mock_data.dart';
@@ -204,8 +205,12 @@ class MoreScreen extends StatelessWidget {
             rules(),
             row(
               Icons.dns_outlined,
-              '网络与 DNS',
-              Platform.isAndroid ? 'VPN、分应用代理和域名解析' : '系统代理、TUN 和域名解析',
+              UiTerminology.networkTitle(simple: state.isSimpleMode),
+              state.isSimpleMode
+                  ? (Platform.isAndroid
+                        ? '自动配置 DNS，管理联网方式与恢复推荐设置'
+                        : '自动配置 DNS，管理应用网络与恢复推荐设置')
+                  : (Platform.isAndroid ? 'VPN、分应用代理和域名解析' : '系统代理、TUN 和域名解析'),
               NavTab.networkDns,
             ),
             row(
@@ -216,8 +221,10 @@ class MoreScreen extends StatelessWidget {
             ),
             row(
               Icons.article_outlined,
-              '日志与诊断',
-              '查看实时日志、流量统计和智能诊断',
+              UiTerminology.logsTitle(simple: state.isSimpleMode),
+              state.isSimpleMode
+                  ? '查看问题现象、可能原因和推荐操作'
+                  : '查看实时日志、流量统计和智能诊断',
               NavTab.logs,
             ),
             const PreferenceSection('应用与工具'),

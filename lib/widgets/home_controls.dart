@@ -3,6 +3,7 @@ import 'context_help.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/mihomo_models.dart';
+import '../core/ui_terminology.dart';
 import '../theme/meridian_theme.dart';
 
 class HomeAction extends StatelessWidget {
@@ -106,9 +107,11 @@ class RouteModeControl extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChange,
+    this.simple = false,
   });
   final MihomoMode value;
   final ValueChanged<MihomoMode>? onChange;
+  final bool simple;
   @override
   Widget build(BuildContext context) {
     final c = MeridianColors.of(context);
@@ -161,7 +164,10 @@ class RouteModeControl extends StatelessWidget {
                                   vertical: 8,
                                 ),
                                 child: Text(
-                                  m.label,
+                                  UiTerminology.outboundMode(
+                                    m,
+                                    simple: simple,
+                                  ),
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 14,
