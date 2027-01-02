@@ -73,7 +73,7 @@ IDI_TRAY_TUN            ICON                    "resources\\tray_tun.ico"
 #if defined(FLUTTER_VERSION)
 #define VERSION_AS_STRING FLUTTER_VERSION
 #else
-#define VERSION_AS_STRING "1.5.0"
+#define VERSION_AS_STRING "1.5.1"
 #endif
 
 VS_VERSION_INFO VERSIONINFO

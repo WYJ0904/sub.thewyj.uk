@@ -4,7 +4,7 @@
 
 #define MyAppName "Meridian"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.0"
+  #define MyAppVersion "1.5.1"
 #endif
 #define MyAppPublisher "TheWYJ"
 #define MyAppURL "https://github.com/WYJ0904/sub.thewyj.uk"
@@ -45,7 +45,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 AppMutex=Local\sub.thewyj.uk.meridian.SingleInstance
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.5.0.0
+VersionInfoVersion=1.5.1.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Installer
 VersionInfoProductName={#MyAppName}

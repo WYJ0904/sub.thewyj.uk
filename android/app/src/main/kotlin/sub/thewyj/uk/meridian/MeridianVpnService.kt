@@ -12,7 +12,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
-import android.net.IpPrefix
 import android.net.Network
 import android.net.ProxyInfo
 import android.net.VpnService
@@ -26,7 +25,6 @@ import android.util.Log
 import android.util.LruCache
 import com.follow.clash.core.Core
 import java.io.File
-import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -150,25 +148,7 @@ class MeridianVpnService : VpnService() {
             "fe80::*",
         )
 
-        private val EXCLUDED_IPV4_PREFIXES = listOf(
-            "10.0.0.0" to 8,
-            "100.64.0.0" to 10,
-            "127.0.0.0" to 8,
-            "169.254.0.0" to 16,
-            "172.16.0.0" to 12,
-            "192.168.0.0" to 16,
-            "224.0.0.0" to 4,
-            "240.0.0.0" to 4,
-        )
-
-        private val EXCLUDED_IPV6_PREFIXES = listOf(
-            "::1" to 128,
-            "fc00::" to 7,
-            "fe80::" to 10,
-            "ff00::" to 8,
-        )
-
-        // API 24-32 complement of [::/16, fc00::/7, fe80::/10, ff00::/8]:
+        // API 24+ complement of [::/16, fc00::/7, fe80::/10, ff00::/8]:
         // excludes loopback (::1/128), ULA, link-local, and multicast while
         // keeping NAT64 (64:ff9b::/96) and all global unicast (2000::/3).
         private val PUBLIC_IPV6_ROUTES = listOf(
@@ -463,32 +443,49 @@ class MeridianVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        val stopGen = startGeneration.incrementAndGet()
-        if (activeInstance === this) {
+        val ownsGlobal = (activeInstance === this)
+        if (ownsGlobal) {
             activeInstance = null
         }
+        val stopGen = if (ownsGlobal) startGeneration.incrementAndGet() else -1
         mainHandler.removeCallbacks(trafficTicker)
         unregisterNetworkWatcher()
         unregisterPackageWatcher()
-        val posted = executeOnWorker {
-            stopVpnOnWorker(
-                expectedGen = stopGen,
-                nextState = VpnRunState.STOPPED,
-                error = "",
-                stopStartId = null,
-                stopServiceWhenDone = false,
-            )
-        }
-        if (!posted) {
-            running = false
-            closeVpnInterfaceSafely()
-            clearUidCache()
-            if (VpnRuntimeState.runState == VpnRunState.STARTED ||
-                VpnRuntimeState.runState == VpnRunState.STARTING ||
-                VpnRuntimeState.runState == VpnRunState.STOPPING
-            ) {
-                VpnRuntimeState.update(VpnRunState.STOPPED)
-                requestTileRefresh(applicationContext)
+        if (ownsGlobal) {
+            val posted = executeOnWorker {
+                stopVpnOnWorker(
+                    expectedGen = stopGen,
+                    nextState = VpnRunState.STOPPED,
+                    error = "",
+                    stopStartId = null,
+                    stopServiceWhenDone = false,
+                )
+            }
+            if (!posted) {
+                running = false
+                closeVpnInterfaceSafely()
+                clearUidCache()
+                if (VpnRuntimeState.runState == VpnRunState.STARTED ||
+                    VpnRuntimeState.runState == VpnRunState.STARTING ||
+                    VpnRuntimeState.runState == VpnRunState.STOPPING
+                ) {
+                    VpnRuntimeState.update(VpnRunState.STOPPED)
+                    requestTileRefresh(applicationContext)
+                }
+            }
+        } else {
+            // A newer MeridianVpnService instance already owns global state & startGeneration.
+            // Never bump startGeneration or call Core.stopTun() from a dying stale instance.
+            Log.i(TAG, "stale service instance onDestroy: skipping global stopGeneration bump")
+            val posted = executeOnWorker {
+                running = false
+                closeVpnInterfaceSafely()
+                clearUidCache()
+            }
+            if (!posted) {
+                running = false
+                closeVpnInterfaceSafely()
+                clearUidCache()
             }
         }
         worker.shutdown()
@@ -538,7 +535,10 @@ class MeridianVpnService : VpnService() {
     }
 
     private fun startVpnInternal(options: VpnOptions, generation: Int, startId: Int) {
-        if (generation != startGeneration.get()) return
+        if (generation != startGeneration.get()) {
+            Log.w(TAG, "startVpnInternal skipped stale gen=$generation current=${startGeneration.get()}")
+            return
+        }
         if (running || vpnInterface != null) {
             stopTunOnly()
             closeVpnInterfaceSafely()
@@ -553,7 +553,10 @@ class MeridianVpnService : VpnService() {
             }
             protectRefusedCount.set(0)
             var routeCount = 0
-            val captureIpv6 = options.ipv6 || options.blockIpv6WhenDisabled
+            // Match V1.0.1's real working behavior: only capture IPv6 when IPv6 is
+            // explicitly enabled. Do not inject an IPv6 TUN address or ::/0 routes
+            // on IPv4-only configs (even if V1.5.0 persisted blockIpv6WhenDisabled=true).
+            val captureIpv6 = options.ipv6
             val builder = Builder()
                 .setSession("Meridian VPN")
                 .setMtu(options.mtu.coerceIn(1280, 9000))
@@ -561,17 +564,9 @@ class MeridianVpnService : VpnService() {
                 .addAddress(IPV4_ADDR, IPV4_PREFIX)
 
             if (options.bypassPrivateRoutes) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    builder.addRoute("0.0.0.0", 0)
+                for ((addr, prefix) in PUBLIC_IPV4_ROUTES) {
+                    builder.addRoute(addr, prefix)
                     routeCount++
-                    for ((addr, prefix) in EXCLUDED_IPV4_PREFIXES) {
-                        builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix))
-                    }
-                } else {
-                    for ((addr, prefix) in PUBLIC_IPV4_ROUTES) {
-                        builder.addRoute(addr, prefix)
-                        routeCount++
-                    }
                 }
                 // Explicit route for virtual DNS inside excluded 172.16.0.0/12.
                 builder.addRoute(IPV4_DNS, 32)
@@ -586,29 +581,17 @@ class MeridianVpnService : VpnService() {
             if (captureIpv6) {
                 builder.addAddress(IPV6_ADDR, IPV6_PREFIX)
                 if (options.bypassPrivateRoutes) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        builder.addRoute("::", 0)
-                        routeCount++
-                        for ((addr, prefix) in EXCLUDED_IPV6_PREFIXES) {
-                            builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix))
-                        }
-                    } else {
-                        for ((addr, prefix) in PUBLIC_IPV6_ROUTES) {
-                            builder.addRoute(addr, prefix)
-                            routeCount++
-                        }
-                    }
-                    if (options.ipv6) {
-                        builder.addRoute(IPV6_DNS, 128)
+                    for ((addr, prefix) in PUBLIC_IPV6_ROUTES) {
+                        builder.addRoute(addr, prefix)
                         routeCount++
                     }
+                    builder.addRoute(IPV6_DNS, 128)
+                    routeCount++
                 } else {
                     builder.addRoute("::", 0)
                     routeCount++
                 }
-                if (options.ipv6) {
-                    builder.addDnsServer(IPV6_DNS)
-                }
+                builder.addDnsServer(IPV6_DNS)
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -638,17 +621,27 @@ class MeridianVpnService : VpnService() {
 
             applyPerAppAccessControl(builder, options)
 
-            if (generation != startGeneration.get()) return
+            if (generation != startGeneration.get()) {
+                Log.w(TAG, "startVpnInternal aborted before establish: stale gen=$generation current=${startGeneration.get()}")
+                return
+            }
             val pfd = builder.establish()
-                ?: error("系统拒绝建立 VPN 接口（请先完成 VPN 授权）")
+                ?: error(
+                    "系统拒绝建立 VPN 接口（establish=null，请确认 VPN 授权且无其他 VPN 占用，sdk=${Build.VERSION.SDK_INT}, routes=$routeCount, ipv6=$captureIpv6）",
+                )
             vpnInterface = pfd
             if (generation != startGeneration.get()) {
+                Log.w(TAG, "startVpnInternal aborted after establish: stale gen=$generation current=${startGeneration.get()}")
                 closeVpnInterfaceSafely()
                 return
             }
 
-            AndroidNetworkObserver.setAllowIpv6Dns(options.ipv6)
-            AndroidNetworkObserver.syncDnsToCore()
+            try {
+                AndroidNetworkObserver.setAllowIpv6Dns(options.ipv6)
+                AndroidNetworkObserver.syncDnsToCore()
+            } catch (t: Throwable) {
+                Log.w(TAG, "syncDnsToCore non-fatal error: ${t.javaClass.simpleName}")
+            }
 
             val tunAddr = buildString {
                 append("$IPV4_ADDR/$IPV4_PREFIX")
@@ -666,6 +659,7 @@ class MeridianVpnService : VpnService() {
 
             // Final cancellation check while pfd is still owned by vpnInterface.
             if (generation != startGeneration.get()) {
+                Log.w(TAG, "startVpnInternal aborted before detachFd: stale gen=$generation current=${startGeneration.get()}")
                 closeVpnInterfaceSafely()
                 return
             }
@@ -673,9 +667,10 @@ class MeridianVpnService : VpnService() {
             Log.i(
                 TAG,
                 "starting TUN stack=${options.stack} cc=${options.congestionController} mtu=${options.mtu} " +
-                    "ipv6=${options.ipv6} trapV6=${!options.ipv6 && options.blockIpv6WhenDisabled} " +
+                    "ipv6=${options.ipv6} " +
                     "dnsHijack=${options.dnsHijacking} bypassPrivate=${options.bypassPrivateRoutes} " +
-                    "access=${options.accessControlMode.key} routes=$routeCount sysProxy=${options.systemProxy}",
+                    "access=${options.accessControlMode.key} routes=$routeCount sysProxy=${options.systemProxy} " +
+                    "sdk=${Build.VERSION.SDK_INT}",
             )
 
             // Detach immediately before handing ownership to Go.
@@ -705,9 +700,14 @@ class MeridianVpnService : VpnService() {
                 options = tunOptionsJson,
             )
             Log.i(TAG, "Core.startTun returned ok=$ok")
-            check(ok) { "Mihomo 内核拒绝接管 TUN 文件描述符" }
+            check(ok) {
+                "Mihomo 内核拒绝接管 TUN 文件描述符（stack=${options.stack}, fd=$fd, ipv6=$captureIpv6, dnsHijack=${options.dnsHijacking}, sdk=${Build.VERSION.SDK_INT}）"
+            }
             if (generation != startGeneration.get()) {
-                stopTunOnly()
+                Log.w(TAG, "startVpnInternal superseded after startTun: stale gen=$generation current=${startGeneration.get()} ownsGlobal=${activeInstance === this}")
+                if (activeInstance === this) {
+                    stopTunOnly()
+                }
                 return
             }
 
@@ -720,7 +720,12 @@ class MeridianVpnService : VpnService() {
                 }
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "startVpnInternal failed: ${t.javaClass.simpleName}: ${t.message}")
+            val diagMsg = if (!t.message.isNullOrBlank()) {
+                "${t.javaClass.simpleName}: ${t.message}"
+            } else {
+                "启动 VPN 失败 (${t.javaClass.simpleName}, sdk=${Build.VERSION.SDK_INT})"
+            }
+            Log.e(TAG, "startVpnInternal failed: $diagMsg")
             closeVpnInterfaceSafely()
             if (generation == startGeneration.get()) {
                 running = false
@@ -728,7 +733,7 @@ class MeridianVpnService : VpnService() {
                 clearUidCache()
                 VpnRuntimeState.update(
                     VpnRunState.ERROR,
-                    t.message ?: "启动 VPN 失败",
+                    diagMsg,
                 )
                 requestTileRefresh(applicationContext)
                 stopForegroundSafely()
@@ -783,7 +788,12 @@ class MeridianVpnService : VpnService() {
                     }
                 }
                 if (added == 0) {
-                    throw IllegalStateException("分应用允许列表未匹配到任何已安装应用，已取消启动 VPN")
+                    // Fallback safely like V1.0.1 if allowlist had zero installed packages.
+                    Log.w(TAG, "per-app allowlist matched 0 installed apps; falling back to self-exclude")
+                    try {
+                        builder.addDisallowedApplication(selfPkg)
+                    } catch (_: PackageManager.NameNotFoundException) {
+                    }
                 }
             }
         }

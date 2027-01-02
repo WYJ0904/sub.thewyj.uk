@@ -48,30 +48,36 @@ ReleaseManifestAsset _asset(String name, {String variant = 'installer'}) {
 
 void main() {
   group('Meridian V1.5.0 Version SSoT & TUN stack lock', () {
-    test('all version metadata matches 1.5.0+20500', () {
-      expect(kMeridianVersionName, '1.5.0');
-      expect(kMeridianBuildNumber, 20500);
-      expect(kMeridianVersion, '1.5.0+20500');
-      expect(meridianVersion, '1.5.0+20500');
+    test('all version metadata matches 1.5.1+20501', () {
+      expect(kMeridianVersionName, '1.5.1');
+      expect(kMeridianBuildNumber, 20501);
+      expect(kMeridianVersion, '1.5.1+20501');
+      expect(meridianVersion, '1.5.1+20501');
       expect(
         kMeridianSemanticVersion.compareTo(
           const SemanticAppVersion(major: 1, minor: 0, patch: 1, buildNumber: 20001),
         ),
         greaterThan(0),
       );
+      expect(
+        kMeridianSemanticVersion.compareTo(
+          const SemanticAppVersion(major: 1, minor: 5, patch: 0, buildNumber: 20500),
+        ),
+        greaterThan(0),
+      );
 
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('version: 1.5.0+20500'));
+      expect(pubspec, contains('version: 1.5.1+20501'));
 
       final iss = File('windows/packaging/meridian_setup.iss').readAsStringSync();
-      expect(iss, contains('#define MyAppVersion "1.5.0"'));
-      expect(iss, contains('VersionInfoVersion=1.5.0.0'));
+      expect(iss, contains('#define MyAppVersion "1.5.1"'));
+      expect(iss, contains('VersionInfoVersion=1.5.1.0'));
       expect(iss, contains('runasoriginaluser'));
       expect(iss, contains('localport=47913'));
       expect(iss, contains('AppMutex=Local\\sub.thewyj.uk.meridian.SingleInstance'));
 
       final rc = File('windows/runner/Runner.rc').readAsStringSync();
-      expect(rc, contains('VERSION_AS_STRING "1.5.0"'));
+      expect(rc, contains('VERSION_AS_STRING "1.5.1"'));
     });
 
     test('mips TUN stack remains supported and default on Android', () {

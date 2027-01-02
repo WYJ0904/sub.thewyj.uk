@@ -30,7 +30,7 @@ enum class VpnAccessControlMode(val key: String) {
 
 data class VpnOptions(
     val ipv6: Boolean = false,
-    val blockIpv6WhenDisabled: Boolean = true,
+    val blockIpv6WhenDisabled: Boolean = false,
     val dnsHijacking: Boolean = true,
     val allowBypass: Boolean = true,
     val bypassPrivateRoutes: Boolean = true,
@@ -63,7 +63,7 @@ data class VpnOptions(
                 ?: emptyList()
             return VpnOptions(
                 ipv6 = map["ipv6"] as? Boolean ?: false,
-                blockIpv6WhenDisabled = map["blockIpv6WhenDisabled"] as? Boolean ?: true,
+                blockIpv6WhenDisabled = map["blockIpv6WhenDisabled"] as? Boolean ?: false,
                 dnsHijacking = map["dnsHijacking"] as? Boolean ?: true,
                 allowBypass = map["allowBypass"] as? Boolean ?: true,
                 bypassPrivateRoutes = map["bypassPrivateRoutes"] as? Boolean ?: true,
@@ -94,7 +94,7 @@ data class VpnOptions(
             val parsedCc = obj.optString("congestionController", "cubic").lowercase()
             return VpnOptions(
                 ipv6 = obj.optBoolean("ipv6", false),
-                blockIpv6WhenDisabled = obj.optBoolean("blockIpv6WhenDisabled", true),
+                blockIpv6WhenDisabled = obj.optBoolean("blockIpv6WhenDisabled", false),
                 dnsHijacking = obj.optBoolean("dnsHijacking", true),
                 allowBypass = obj.optBoolean("allowBypass", true),
                 bypassPrivateRoutes = obj.optBoolean("bypassPrivateRoutes", true),
