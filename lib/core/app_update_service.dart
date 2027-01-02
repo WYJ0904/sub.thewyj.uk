@@ -48,6 +48,17 @@ abstract interface class VerifiedAndroidInstallerAdapter {
   });
 }
 
+/// Optional capability interface allowing verified Windows installer handoff
+/// via the out-of-process helper executable (waits for PID exit + SingleInstance
+/// mutex release before SHA-256 verification and Inno Setup launch).
+abstract interface class VerifiedWindowsInstallerAdapter {
+  Future<({bool ok, AppUpdateErrorCode errorCode, String message})>
+  launchWindowsInstallerVerified(
+    String installerPath, {
+    required String expectedSha256,
+  });
+}
+
 /// Abstract native bridge so Windows & Android installers can be mocked cleanly
 /// in automated unit tests without touching the host OS.
 abstract interface class UpdatePlatformAdapter {
@@ -72,7 +83,10 @@ abstract interface class UpdatePlatformAdapter {
 /// Default production adapter talking to Android's `sub.thewyj.uk.meridian/app_update`
 /// MethodChannel and Windows Inno Setup shell execution (no silent elevation bypass).
 class DefaultUpdatePlatformAdapter
-    implements UpdatePlatformAdapter, VerifiedAndroidInstallerAdapter {
+    implements
+        UpdatePlatformAdapter,
+        VerifiedAndroidInstallerAdapter,
+        VerifiedWindowsInstallerAdapter {
   DefaultUpdatePlatformAdapter({
     this.channel = const MethodChannel('sub.thewyj.uk.meridian/app_update'),
   });
@@ -290,7 +304,15 @@ class DefaultUpdatePlatformAdapter
 
   @override
   Future<({bool ok, AppUpdateErrorCode errorCode, String message})>
-  launchWindowsInstaller(String installerPath) async {
+  launchWindowsInstaller(String installerPath) =>
+      launchWindowsInstallerVerified(installerPath, expectedSha256: '');
+
+  @override
+  Future<({bool ok, AppUpdateErrorCode errorCode, String message})>
+  launchWindowsInstallerVerified(
+    String installerPath, {
+    required String expectedSha256,
+  }) async {
     try {
       final f = File(installerPath);
       if (!await f.exists()) {
@@ -300,23 +322,62 @@ class DefaultUpdatePlatformAdapter
           message: '安装包文件不存在',
         );
       }
-      // Never bypass UAC or request silent privilege escalation.
-      // Inno Setup displays normal user-approved prompts when needed.
+      final exeFile = File(Platform.resolvedExecutable);
+      final helperSrc = File(
+        '${exeFile.parent.path}${Platform.pathSeparator}MeridianUpdateHelper.exe',
+      );
+      if (!await helperSrc.exists()) {
+        return (
+          ok: false,
+          errorCode: AppUpdateErrorCode.installLaunchFailed,
+          message: '未找到安装交接组件 MeridianUpdateHelper.exe，无法安全完成自动升级',
+        );
+      }
+
+      // Copy the helper into the updates staging dir so it never holds locks
+      // inside the installation directory while Inno Setup overwrites files.
+      final updatesDir = await stagingDirectory();
+      final stagedHelper = File(
+        '${updatesDir.path}${Platform.pathSeparator}MeridianUpdateHelper.exe',
+      );
+      File targetHelper = stagedHelper;
+      try {
+        if (await stagedHelper.exists()) {
+          await stagedHelper.delete();
+        }
+        await helperSrc.copy(stagedHelper.path);
+      } catch (_) {
+        targetHelper = File(
+          '${updatesDir.path}${Platform.pathSeparator}MeridianUpdateHelper-$pid.exe',
+        );
+        await helperSrc.copy(targetHelper.path);
+      }
+
+      final args = <String>[
+        '--wait-pid=$pid',
+        '--installer=${f.path}',
+        '--app-exe=${exeFile.path}',
+        if (expectedSha256.trim().isNotEmpty)
+          '--expected-sha256=${expectedSha256.trim().toLowerCase()}',
+        '--mutex=Local\\sub.thewyj.uk.meridian.SingleInstance',
+      ];
+      // Helper waits for Meridian.exe to exit and release SingleInstance mutex
+      // before verifying SHA-256 and calling ShellExecuteExW (no UAC bypass).
       await Process.start(
-        f.path,
-        const ['/CLOSEAPPLICATIONS', '/RESTARTAPPLICATIONS'],
+        targetHelper.path,
+        args,
         mode: ProcessStartMode.detached,
       );
       return (
         ok: true,
         errorCode: AppUpdateErrorCode.none,
-        message: '已启动官方安装向导，请按系统提示完成升级',
+        message: '正在退出当前版本并启动官方安装向导，请按系统提示完成升级',
       );
     } catch (e) {
       return (
         ok: false,
         errorCode: AppUpdateErrorCode.installLaunchFailed,
-        message: '无法启动 Windows 安装向导：${LogRedactor.sanitizeError(e)}',
+        message: '无法启动 Windows 安装交接程序：${LogRedactor.sanitizeError(e)}',
       );
     }
   }
@@ -1069,7 +1130,13 @@ class AppUpdateService extends ChangeNotifier {
                     expectedSha256: asset.sha256,
                   )
               : await adapter.launchAndroidInstaller(path))
-          : await adapter.launchWindowsInstaller(path);
+          : (adapter is VerifiedWindowsInstallerAdapter
+              ? await (adapter as VerifiedWindowsInstallerAdapter)
+                  .launchWindowsInstallerVerified(
+                    path,
+                    expectedSha256: asset.sha256,
+                  )
+              : await adapter.launchWindowsInstaller(path));
 
       if (!launch.ok) {
         recordDiagnostic(

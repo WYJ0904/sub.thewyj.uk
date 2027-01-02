@@ -41,3 +41,17 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Minimal out-of-process Windows update handoff helper.
+# Waits for Meridian.exe to exit and release SingleInstance mutex + file locks
+# before verifying SHA-256 and launching the official Inno Setup installer.
+add_executable(MeridianUpdateHelper WIN32
+  "update_helper.cpp"
+)
+apply_standard_settings(MeridianUpdateHelper)
+target_compile_definitions(MeridianUpdateHelper PRIVATE "NOMINMAX")
+if(MSVC)
+  target_compile_options(MeridianUpdateHelper PRIVATE "/utf-8")
+endif()
+target_link_libraries(MeridianUpdateHelper PRIVATE "shell32.lib" "bcrypt.lib")
+

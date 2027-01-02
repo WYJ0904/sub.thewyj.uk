@@ -934,13 +934,23 @@ class ProfileManager extends ChangeNotifier {
     return null;
   }
 
-  static String? defaultAndroidRuntimeConfigPath() {
+  static String? defaultRuntimeConfigPath() {
+    if (Platform.isWindows) {
+      final localAppData = Platform.environment['LOCALAPPDATA'];
+      if (localAppData != null && localAppData.isNotEmpty) {
+        return '$localAppData\\Meridian\\runtime\\config.yaml';
+      }
+      return null;
+    }
     if (Platform.isAndroid) {
       final sep = Platform.pathSeparator;
       return '${Directory.systemTemp.parent.path}${sep}files${sep}mihomo_home${sep}config.yaml';
     }
     return null;
   }
+
+  static String? defaultAndroidRuntimeConfigPath() =>
+      Platform.isAndroid ? defaultRuntimeConfigPath() : null;
 
   String? get _effectiveLegacyStorageDir {
     final explicit = _legacyStorageDir;
@@ -951,7 +961,7 @@ class ProfileManager extends ChangeNotifier {
   String? get _effectiveRuntimeConfigPath {
     final explicit = _runtimeConfigPath;
     if (explicit != null) return explicit.trim().isEmpty ? null : explicit;
-    return defaultAndroidRuntimeConfigPath();
+    return defaultRuntimeConfigPath();
   }
 
   int _countProfilesInIndexFile(File indexFile) {
@@ -1007,6 +1017,13 @@ class ProfileManager extends ChangeNotifier {
           throw const FormatException('JSON schema mismatch');
         }
         if (identical(candidate, prev)) {
+          // Preserve corrupt primary evidence before restoring healthy .previous.
+          if (primaryExisted && target.existsSync()) {
+            final ts = DateTime.now().millisecondsSinceEpoch;
+            try {
+              await target.rename('${target.path}.corrupt.$ts');
+            } catch (_) {}
+          }
           // Restore healthy .previous over corrupt primary.
           await _atomicWriteText(target, rawText, updatePrevious: false);
         }
@@ -1101,12 +1118,17 @@ class ProfileManager extends ChangeNotifier {
     }
   }
 
-  /// Reconciles an orphan Android runtime `mihomo_home/config.yaml` into the
-  /// subscription library ONLY when `_profiles` is completely empty and the
-  /// runtime YAML contains real user proxies/providers (never the built-in
-  /// empty default config, and never fabricating a remote subscription URL).
+  /// Reconciles an orphan runtime `config.yaml` (Windows or Android) into the
+  /// subscription library ONLY when `_profiles` is completely empty, no index
+  /// file (or `.previous` backup) exists, and the runtime YAML contains real
+  /// user proxies/providers (never the built-in empty default config, and
+  /// never fabricating a remote subscription URL).
   Future<void> _reconcileRuntimeConfigIfEmpty() async {
     if (_profiles.isNotEmpty || _profilesLoadFailed) return;
+    if (_profilesIndexFile.existsSync() ||
+        File('${_profilesIndexFile.path}.previous').existsSync()) {
+      return;
+    }
     final runtimePath = _effectiveRuntimeConfigPath;
     if (runtimePath == null || runtimePath.isEmpty) return;
     final runtimeFile = File(runtimePath);
@@ -1212,6 +1234,9 @@ class ProfileManager extends ChangeNotifier {
                 final decrypted = await _credentialStore.unprotect(urlEnc);
                 if (decrypted != null) {
                   map['url'] = decrypted;
+                } else if ((map['lastError'] as String?)?.trim().isEmpty != false) {
+                  // Surface honest non-destructive notice without erasing urlEnc.
+                  map['lastError'] = '订阅链接凭据无法在当前账户下解密，原加密数据已保留，请核对运行账户或手动更新链接';
                 }
               } else if ((map['url'] as String?)?.isNotEmpty == true &&
                   _credentialStore.isHardwareOrOsProtected) {

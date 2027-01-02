@@ -127,6 +127,7 @@ class _RealSubscriptionsScreenState extends State<RealSubscriptionsScreen> {
             });
           },
           recipeCount: pm.recipes.length,
+          profilesLoadFailed: pm.profilesLoadFailed,
         );
       },
     );

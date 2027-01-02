@@ -1934,7 +1934,14 @@ class CoreSessionController extends ChangeNotifier {
     await androidBackend?.openBatterySettings();
   }
 
+  /// Optional callback invoked before process quit (tray/window exit) so
+  /// pending subscription/profile persistence finishes cleanly.
+  Future<void> Function()? onBeforeQuitFlush;
+
   Future<void> restoreAndQuit() async {
+    try {
+      await onBeforeQuitFlush?.call().timeout(const Duration(seconds: 3));
+    } catch (_) {}
     try {
       await systemProxy.restoreOnExit().timeout(const Duration(seconds: 3));
     } catch (_) {}

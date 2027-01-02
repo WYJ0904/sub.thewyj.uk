@@ -4,7 +4,7 @@
 
 #define MyAppName "Meridian"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.5.2"
+  #define MyAppVersion "1.5.3"
 #endif
 #define MyAppPublisher "TheWYJ"
 #define MyAppURL "https://github.com/WYJ0904/sub.thewyj.uk"
@@ -45,7 +45,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 AppMutex=Local\sub.thewyj.uk.meridian.SingleInstance
 CloseApplications=yes
 RestartApplications=yes
-VersionInfoVersion=1.5.2.0
+VersionInfoVersion={#MyAppVersion}.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Installer
 VersionInfoProductName={#MyAppName}
@@ -153,7 +153,7 @@ begin
         begin
           PromptText := PromptText + #13#10 + '（当前以管理员模式卸载，以上路径属于当前执行卸载的账户配置文件）';
         end;
-        PromptText := PromptText + #13#10#13#10 + '（选择"否"可保留配置以便日后重装或升级；不会影响其他代理客户端）';
+        PromptText := PromptText + #13#10#13#10 + '删除后订阅链接与配置将无法自动恢复；若仅需升级版本，请直接运行新版安装包覆盖安装，无需卸载。' + #13#10 + '（选择"否"可保留配置以便日后重装或升级；不会影响其他代理客户端）';
         if MsgBox(PromptText, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         begin
           DelTree(DataDir, True, True, True);

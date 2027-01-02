@@ -49,6 +49,7 @@ class SubscriptionsList extends StatefulWidget {
     required this.onTool,
     required this.onAction,
     required this.recipeCount,
+    this.profilesLoadFailed = false,
   });
   final List<SubscriptionProfile> profiles;
   final BackendProfileApplyState applyState;
@@ -60,6 +61,7 @@ class SubscriptionsList extends StatefulWidget {
   final ValueChanged<int> onTool;
   final void Function(ProfileAction, SubscriptionProfile) onAction;
   final int recipeCount;
+  final bool profilesLoadFailed;
 
   @override
   State<SubscriptionsList> createState() => _SubscriptionsListState();
@@ -334,13 +336,19 @@ class _SubscriptionsListState extends State<SubscriptionsList> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
-                              Icons.layers_outlined,
-                              color: c.inkMuted,
+                              widget.profilesLoadFailed
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.layers_outlined,
+                              color: widget.profilesLoadFailed
+                                  ? c.danger
+                                  : c.inkMuted,
                               size: 36,
                             ),
                             const SizedBox(height: 16),
                             Text(
-                              '还没有订阅',
+                              widget.profilesLoadFailed
+                                  ? '订阅索引读取失败'
+                                  : '还没有订阅',
                               style: TextStyle(
                                 fontSize: 20,
                                 color: c.ink,
@@ -349,12 +357,16 @@ class _SubscriptionsListState extends State<SubscriptionsList> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              '使用订阅链接、配置文件、文本或二维码添加线路。',
+                              widget.profilesLoadFailed
+                                  ? '原始数据已保留并开启写保护，未覆盖为空列表。请核对或从备份恢复 profiles.json。'
+                                  : '使用订阅链接、配置文件、文本或二维码添加线路。',
                               style: TextStyle(color: c.inkMuted),
                               textAlign: TextAlign.center,
                             ),
-                            const SizedBox(height: 24),
-                            add,
+                            if (!widget.profilesLoadFailed) ...[
+                              const SizedBox(height: 24),
+                              add,
+                            ],
                           ],
                         ),
                       ),

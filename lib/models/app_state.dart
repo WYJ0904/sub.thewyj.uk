@@ -75,10 +75,14 @@ class PrototypeState extends ChangeNotifier {
             coreSession: coreSession,
           );
       this.profileManager!.coreSession = coreSession;
+      coreSession!.onBeforeQuitFlush = () async {
+        await this.profileManager?.waitForIdle();
+      };
       coreSession!.addListener(_onCoreSessionChanged);
       appUpdateService = AppUpdateService(
         currentVersion: kMeridianSemanticVersion,
         beforeInstallReleaseTakeover: () async {
+          await this.profileManager?.waitForIdle();
           final cs = coreSession;
           if (cs == null) return;
           if (Platform.isAndroid && cs.androidBackend?.isVpnRunning == true) {
@@ -109,10 +113,11 @@ class PrototypeState extends ChangeNotifier {
           }
         },
         afterWindowsInstallerLaunched: () async {
+          await this.profileManager?.waitForIdle();
           final cs = coreSession;
           if (Platform.isWindows && cs != null) {
-            // Release SingleInstance mutex and binary handles so Inno Setup
-            // can overwrite Meridian.exe / data/app.so cleanly.
+            // Helper waits for this PID and SingleInstance mutex to exit
+            // before verifying SHA-256 and invoking Inno Setup cleanly.
             await cs.desktopBridge.quitApplication();
           }
         },
